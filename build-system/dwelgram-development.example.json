@@ -1,0 +1,13 @@
+{
+  "bundle_id": "org.dwelgram.client",
+  "api_id": "REPLACE_WITH_OWN_API_ID",
+  "api_hash": "REPLACE_WITH_OWN_API_HASH",
+  "team_id": "REPLACE_WITH_APPLE_TEAM_ID",
+  "is_internal_build": "true",
+  "is_appstore_build": "false",
+  "appstore_id": "0",
+  "app_specific_url_scheme": "dwelgram",
+  "premium_iap_product_id": "",
+  "enable_siri": false,
+  "enable_icloud": false
+}
