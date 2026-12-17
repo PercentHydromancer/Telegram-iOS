@@ -1,0 +1,19 @@
+{
+  "name": "dwelgram",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "check": "node --check server.mjs && node --check social.mjs && node --check stickers.mjs && node --check public/app.js && node --check public/animations.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "cookie-parser": "^1.4.7",
+    "lottie-web": "5.12.2"
+  }
+}
