@@ -1,0 +1,88 @@
+import os
+import secrets
+import sqlite3
+import time
+import httpx
+
+PREFIXES = ("+7", "+380", "+888")
+HOME = ("Привет! 👋 Добро пожаловать в DwelGram. Выбери раздел.",
+        [[("📱 Номера", "numbers")], [("💙 Донат", "donate"), ("⭐ Звёзды", "stars")]])
+BACK = [[("‹ В меню", "home")]]
+
+
+def connect():
+    db = sqlite3.connect(os.getenv("DWEL_DB", "dwel.db"), timeout=10)
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS accounts(
+      id TEXT PRIMARY KEY, owner INTEGER, prefix TEXT, UNIQUE(owner,prefix));
+    CREATE TABLE IF NOT EXISTS sessions(
+      token TEXT PRIMARY KEY, account TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS messages(
+      id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
+    """)
+    return db
+
+
+def screen(db, owner, action):
+    if action == "numbers":
+        return ("Выбери внутренний номер DwelGram. Он работает только внутри приложения.",
+                [[(p if p != "+888" else "+888 · Анонимный", p)] for p in PREFIXES] + BACK)
+    if action in PREFIXES:
+        with db:
+            while True:
+                number = action + "-DG-" + str(secrets.randbelow(90000000)+10000000)
+                db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?)", (number,owner,action))
+                row = db.execute("SELECT id FROM accounts WHERE owner=? AND prefix=?", (owner,action)).fetchone()
+                if row:
+                    break
+        note = "Собеседник видит только внутренний номер. Бот хранит связь с Telegram ID."
+        return (f"Твой номер DwelGram\n{row[0]}\n\nВведи его в приложении и запроси код.\n{note}",
+                [[("‹ Номера","numbers")]] + BACK)
+    if action == "donate":
+        return "Спасибо за поддержку 💙 Приём донатов пока отключён.", BACK
+    if action == "stars":
+        return "⭐ Оплата через Telegram Stars пока не подключена.", BACK
+    return HOME
+
+
+def telegram(method, **params):
+    token = os.environ["BOT_TOKEN"]
+    result = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=40).json()
+    if not result.get("ok"):
+        raise RuntimeError("Telegram API: " + str(result.get("error_code")))
+    return result["result"]
+
+
+def handle(db, update):
+    query = update.get("callback_query", {})
+    msg = query.get("message") or update.get("message", {})
+    chat = msg.get("chat", {})
+    if chat.get("type") != "private":
+        return
+    if query:
+        if query["from"]["id"] != chat["id"]:
+            return
+        telegram("answerCallbackQuery", callback_query_id=query["id"])
+    content, rows = screen(db, chat["id"], query.get("data"))
+    params = dict(chat_id=chat["id"], text=content, reply_markup={"inline_keyboard":[
+        [dict(text=t, callback_data=a) for t,a in row] for row in rows]})
+    if query:
+        telegram("editMessageText", message_id=msg["message_id"], **params)
+    else:
+        telegram("sendMessage", **params)
+
+
+if __name__ == "__main__":
+    if not os.getenv("BOT_TOKEN"):
+        raise SystemExit("Задай BOT_TOKEN")
+    db = connect()
+    offset = 0
+    while True:
+        try:
+            for update in telegram("getUpdates", offset=offset, timeout=25,
+                                   allowed_updates=["message","callback_query"]):
+                offset = update["update_id"] + 1
+                handle(db, update)
+        except Exception as error:
+            print("Ошибка бота", type(error).__name__, flush=True)
+            time.sleep(3)

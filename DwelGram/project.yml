@@ -1,0 +1,13 @@
+name: DwelGram
+targets:
+  DwelGram:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [App]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.example.DwelGram
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      SWIFT_VERSION: "5.0"
