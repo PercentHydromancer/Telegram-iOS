@@ -354,3 +354,28 @@ class DwelTest(unittest.TestCase):
         for h,status in [(a,404),(c,404),(b,200)]:
             self.assertEqual(self.client.post("/calls/join",headers=h,json={"id":item["id"]}).status_code,status)
         self.assertTrue(history(a)[0]["joined"])
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_listing(self):
+        a,b=self.auth(10),self.auth(11)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        def offers():return self.client.get("/market",headers=b).json()
+        self.assertEqual(offers(),[])
+        post("admin/award",a,number=self.number(10),gift="Роза",stars=15)
+        serial=post("gifts/upgrade",a,gift="Роза").json()["serial"]
+        self.assertEqual(post("market/list",b,serial=serial,price=10).status_code,403)
+        post("market/list",a,serial=serial,price=10)
+        ref=offers()[0]["ref"]
+        self.assertEqual(post("market/buy",b,ref=ref).status_code,402)
+        post("admin/award",a,number=self.number(11),stars=12)
+        post("market/list",a,serial=serial,price=11)
+        self.assertEqual(post("market/buy",b,ref=ref).status_code,409)
+        ref=offers()[0]["ref"]
+        self.assertEqual(post("market/buy",b,ref=ref).status_code,200)
+        self.assertEqual(post("market/buy",b,ref=ref).status_code,409)
+        self.assertEqual(offers(),[])
+        self.assertEqual([self.client.get("/profile",headers=h).json()["stars"] for h in (a,b)],[26,1])
+        self.assertEqual(post("profile/status",a,emoji="🔥").status_code,200)
+        self.assertEqual(self.client.get("/profile",headers=a).json()["emoji"],"🔥")
+        self.assertEqual(post("devices/end",a).status_code,200)
+        self.assertTrue(self.client.get("/devices",headers=a).json()[0]["current"])

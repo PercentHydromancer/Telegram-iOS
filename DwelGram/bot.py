@@ -39,6 +39,8 @@ def connect():
     CREATE TABLE IF NOT EXISTS usernames(handle TEXT PRIMARY KEY, target TEXT UNIQUE, assigned INTEGER);
     CREATE TABLE IF NOT EXISTS details(account TEXT PRIMARY KEY, surname TEXT, bio TEXT, handle TEXT UNIQUE, birthday TEXT, accent TEXT, channel TEXT, automation TEXT);
     CREATE TABLE IF NOT EXISTS upgrades(award BIGINT PRIMARY KEY, variant TEXT);
+    CREATE TABLE IF NOT EXISTS listings(award BIGINT PRIMARY KEY, seller TEXT, price INTEGER, ref TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS emoji_status(account TEXT PRIMARY KEY, emoji TEXT);
     CREATE TABLE IF NOT EXISTS quotes(message BIGINT PRIMARY KEY, original BIGINT);
     CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
     CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));

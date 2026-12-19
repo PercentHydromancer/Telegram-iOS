@@ -267,6 +267,8 @@ def profile(authorization: str = Header(""), number: str | None = None):
                 stamp=db.execute("SELECT seen FROM activity WHERE account=?",(target,)).fetchone()
                 if stamp:
                     result["lastSeen"]=stamp[0]
+        status=db.execute("SELECT emoji FROM emoji_status WHERE account=?",(target,)).fetchone()
+        if status: result["emoji"]=status[0]
         public_name=db.execute("SELECT handle FROM usernames WHERE target=?",(target,)).fetchone()
         if public_name:
             result["handle"]=public_name[0]
@@ -571,6 +573,7 @@ def transfer(data: Transfer, authorization: str = Header("")):
             row = db.execute("SELECT id,gift FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
         if not row:
             raise HTTPException(409)
+        if data.serial: db.execute("DELETE FROM listings WHERE award=?",(data.serial,))
         # Star credits stay with the original recipient, even for combined awards.
         credit = db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=? RETURNING stars",(row[0],user)).fetchone()
         if not credit:
@@ -771,4 +774,76 @@ def accept_invitation(data:Join,authorization:str=Header("")):
         if not db.execute("SELECT 1 FROM messages WHERE id=? AND recipient=? AND body LIKE 'https://meet.jit.si/DwelGram-%'",(data.id,user)).fetchone():
             raise HTTPException(404)
         db.execute("INSERT OR IGNORE INTO accepted_calls VALUES(?,?)",(data.id,int(time.time())))
+        return {"ok":True}
+
+@app.get("/devices")
+def devices(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        return [dict(current=t==digest(authorization[7:]),expires=e) for t,e in db.execute(
+            "SELECT token,expires FROM sessions WHERE account=? AND expires>? ORDER BY expires DESC",(user,int(time.time())))]
+
+@app.post("/devices/end")
+def close_others(authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        db.execute("DELETE FROM sessions WHERE account=? AND token<>?",(user,digest(authorization[7:])))
+        return {"ok":True}
+
+class StatusEmoji(BaseModel):
+    emoji:str=Field(max_length=8)
+
+@app.post("/profile/status")
+def set_status(data:StatusEmoji,authorization:str=Header("")):
+    if data.emoji and data.emoji not in "👋 ✨ 💤 🗺️ ✍️ 🔗 ⭐ 🎁 🔥 🎂 💎 🎉 🎲 ⚽️ 🏀 🎳 🎯 🚓 📍 🔍".split():
+        raise HTTPException(422)
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        db.execute("DELETE FROM emoji_status WHERE account=?",(user,))
+        if data.emoji: db.execute("INSERT INTO emoji_status VALUES(?,?)",(user,data.emoji))
+        return {"ok":True}
+
+class Listing(BaseModel):
+    serial:int=Field(gt=0)
+    price:int=Field(ge=0,le=1000000)
+
+@app.get("/market")
+def market(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        return [dict(serial=a,name=g,variant=v,price=p,seller=h or n or "Участник",mine=u==user,ref=r)
+            for a,g,v,p,h,n,u,r in db.execute("""SELECT awards.id,gift,variant,price,usernames.handle,identities.name,seller,ref
+            FROM listings JOIN awards ON awards.id=listings.award AND awards.account=seller
+            JOIN upgrades ON upgrades.award=awards.id LEFT JOIN identities ON identities.account=seller
+            LEFT JOIN usernames ON usernames.target=seller ORDER BY price,awards.id""")]
+
+@app.post("/market/list")
+def list_gift(data:Listing,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        if not db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=? AND EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id)",(data.serial,user)).rowcount:
+            raise HTTPException(403)
+        db.execute("DELETE FROM listings WHERE award=?",(data.serial,))
+        if data.price:
+            db.execute("INSERT INTO listings VALUES(?,?,?,?)",(data.serial,user,data.price,secrets.token_hex(16)))
+        return {"ok":True}
+
+class Order(BaseModel):
+    ref:str=Field(pattern="^[0-9a-f]{32}$")
+
+@app.post("/market/buy")
+def purchase(data:Order,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        if not db.execute("UPDATE accounts SET owner=owner WHERE id=?",(user,)).rowcount: raise HTTPException(403)
+        row=db.execute("DELETE FROM listings WHERE ref=? AND seller<>? RETURNING award,seller,price",(data.ref,user)).fetchone()
+        if not row: raise HTTPException(409)
+        serial,seller,price=row
+        balance=db.execute("SELECT COALESCE(SUM(stars),0) FROM awards WHERE account=?",(user,)).fetchone()[0]
+        if balance<price: raise HTTPException(402)
+        old=db.execute("SELECT stars FROM awards WHERE id=? AND account=?",(serial,seller)).fetchone()
+        if not old or not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=?",(user,serial,seller)).rowcount:
+            raise HTTPException(409)
+        for account,delta in [(user,-price),(seller,price+old[0])]:
+            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(user,account,delta,int(time.time())))
         return {"ok":True}
