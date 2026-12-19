@@ -27,7 +27,7 @@ with open("build-input-dwel.json","w") as out:
     json.dump(config,out)
 PY
 # Keep AVFoundation deprecations visible without failing the compatibility build.
-for module in ICloudResources MediaPlayer TextInputMenu; do
+for module in ICloudResources MediaPlayer TextInputMenu ShareItems TelegramUI/Components/{Chat/ChatInputDictation,MediaEditor,TextFieldComponent,ChatMediaEditorScreen}; do
     sed -i '' '/"-warnings-as-errors",/d' "submodules/$module/BUILD"
 done
 echo "Compiling full //Telegram:DwelGram dependency graph"
