@@ -87,10 +87,10 @@ class DwelTest(unittest.TestCase):
         n = self.number(12345)
         with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
             mine = self.client.get("/profile",headers=admin).json()
-            gift = dict(serial=mine["serial"],animation=mine["animation"])
+            gift = dict(gifts=[],serial=mine["serial"],animation=mine["animation"])
             self.assertTrue(gift["serial"])
             self.assertEqual(mine,
-                             dict(**gift,number=n,title="Разработчик",canAdmin=True))
+                             dict(**gift,stars=0,number=n,title="Разработчик",canAdmin=True))
             public = self.client.get("/profile",headers=other,params={"number":n})
             self.assertEqual(public.json(),dict(**gift,number=n,title="Разработчик",canAdmin=False))
             self.assertEqual(self.client.get("/admin/stats",headers=other,params={"number":n}).status_code,403)
@@ -120,3 +120,34 @@ class DwelTest(unittest.TestCase):
     def test_numeric(self):
         with patch("bot.secrets.randbelow",return_value=78394939):
             self.assertEqual(self.number(111,"+7"),"+788394939")
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_awards(self):
+        admin,other=self.auth(10),self.auth(11)
+        def me(h):
+            return self.client.get("/profile",headers=h).json()
+        self.assertEqual(me(other)["stars"],0)
+        data=dict(number=self.number(11),stars=20,gift="Роза")
+        self.assertEqual(self.client.post("/admin/award",headers=other,json=data).status_code,403)
+        self.assertEqual(self.client.post("/admin/award",headers=admin,json=data).status_code,200)
+        self.assertEqual(me(other)["stars"],20)
+        self.assertEqual(me(other)["gifts"],[dict(name="Роза",count=1)])
+        self.assertNotIn("stars",self.client.get("/profile",headers=admin,params={"number":data["number"]}).json())
+        data["number"]=self.number(10)
+        self.assertEqual(self.client.post("/admin/award",headers=admin,json=data).status_code,200)
+        self.assertEqual(me(admin)["stars"],20)
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_spaces(self):
+        a,b,c=[self.auth(i) for i in [10,11,12]]
+        room=dict(name="Чат",members=self.number(11))
+        self.assertEqual(self.client.post("/spaces",headers=b,json=room).status_code,403)
+        self.assertEqual(self.client.post("/spaces",headers=a,json=room).status_code,200)
+        for h,status in [(b,200),(c,403)]:
+            self.assertEqual(self.client.post("/messages",headers=h,json=dict(number="#Чат",body="ok")).status_code,status)
+        self.assertEqual(self.client.get("/messages",headers=a).json()[-1]["body"],"ok")
+        self.assertEqual(self.client.get("/messages",headers=c).json(),[])
+        self.client.post("/spaces",headers=a,json=dict(name="bot",reply="ответ"))
+        self.client.post("/messages",headers=b,json=dict(number="@bot",body="/start"))
+        self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"ответ")
+        self.assertEqual(len(self.client.get("/messages",headers=a).json()),2)

@@ -6,6 +6,7 @@ mkdir -p "$app"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 target=arm64-apple-ios16.0
 src=Telegram/Telegram-iOS
+cp "$src"/BlueIcon.alticon/BlueIcon@*x.png "$app/"
 # Only the palette is needed here. Peer lookup in the same file depends on TelegramCore.
 sed -e '/^import TelegramCore/d' -e '/^public let avatarPlaceholderGrayscaleColors/,$d' submodules/AvatarPlaceholderColors/Sources/AvatarPlaceholderColors.swift > "$out/Palette.swift"
 xcrun clang -isysroot "$sdk" -target "$target" -DDWELGRAM=1 -c "$src/main.m" -o "$out/main.o"
@@ -25,7 +26,7 @@ with open(sys.argv[1]+'/Info.plist','wb') as f:
     plistlib.dump(dict(CFBundleName="DwelGram",CFBundleDisplayName="DwelGram",
         CFBundleIdentifier="org.dwelgram.mobile",CFBundleExecutable="DwelGram",
         CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
-        CFBundleShortVersionString="0.2.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
+        CFBundleIcons=dict(CFBundlePrimaryIcon=dict(CFBundleIconFiles=["BlueIcon"])),CFBundleShortVersionString="0.3.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
         LSRequiresIPhoneOS=True,MinimumOSVersion="16.0",UIDeviceFamily=[1],
         CFBundleSupportedPlatforms=["iPhoneOS"],UILaunchScreen={}),f)
 PY

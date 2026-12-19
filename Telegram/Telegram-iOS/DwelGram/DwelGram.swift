@@ -20,10 +20,17 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+struct PlainGift: Decodable {
+    let name: String
+    let count: Int
+}
+
 struct DwelProfile: Identifiable, Decodable {
     let number: String
     let title: String?
     let canAdmin: Bool
+    let stars: Int?
+    let gifts: [PlainGift]?
     let serial: Int?
     let animation: String?
     var id: String { number }
@@ -37,6 +44,25 @@ struct DwelStats: Decodable {
 struct ProfileCard: View {
     let profile: DwelProfile
     let stats: DwelStats?
+    let submit: (String, [String:String]) async throws -> String
+    @State private var target = ""
+    @State private var amount = ""
+    @State private var gift = ""
+    @State private var name = ""
+    @State private var members = ""
+    @State private var reply = ""
+    @State private var status = ""
+    @State private var working = false
+
+    func perform(_ path: String, _ values: [String:String]) {
+        guard !working else { return }
+        working = true
+        Task { @MainActor in
+            defer { working = false }
+            do { status = try await submit(path, values) }
+            catch { status = error.localizedDescription }
+        }
+    }
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -60,6 +86,16 @@ struct ProfileCard: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical)
                 }
+                if let stars = profile.stars {
+                    LabeledContent("⭐ Звёзды DwelGram", value: String(stars))
+                }
+                if let gifts = profile.gifts, !gifts.isEmpty {
+                    Section("Обычные подарки") {
+                        ForEach(gifts, id: \.name) { gift in
+                            LabeledContent(gift.name, value: String(gift.count))
+                        }
+                    }
+                }
                 if let serial = profile.serial, let animation = profile.animation {
                     Section("Коллекция DwelGram") {
                         DwelMotion(name: animation).frame(height: 140)
@@ -71,7 +107,38 @@ struct ProfileCard: View {
                         LabeledContent("Аккаунты", value: String(stats.accounts))
                         LabeledContent("Сообщения", value: String(stats.messages))
                     }
+                    Section("Выдача звёзд и подарков") {
+                        TextField("Номер • пусто для себя", text: $target)
+                        TextField("Количество звёзд", text: $amount).keyboardType(.numberPad)
+                        Picker("Обычный подарок", selection: $gift) {
+                            Text("Без подарка").tag("")
+                            ForEach(["Роза", "Мишка", "Сердце"], id: \.self) { Text($0) }
+                        }
+                        Button("Выдать") {
+                            var fields = ["number":target.isEmpty ? profile.number : target,
+                                          "stars":amount.isEmpty ? "0" : amount]
+                            if !gift.isEmpty { fields["gift"] = gift }
+                            perform("admin/award", fields)
+                        }.disabled(working || (amount.isEmpty && gift.isEmpty))
+                    }
+                    Section("Новый групповой чат") {
+                        TextField("Название без пробелов", text: $name)
+                        TextField("Номера через запятую", text: $members)
+                        Button("Создать чат") {
+                            perform("spaces", ["name":name,"members":members])
+                        }.disabled(working || name.isEmpty)
+                    }
+                    Section("Бот с автоматическим ответом") {
+                        TextField("Имя без @", text: $name)
+                        TextField("Ответ на каждое сообщение", text: $reply)
+                        Button("Создать бота") {
+                            perform("spaces", ["name":name,"reply":reply])
+                        }.disabled(working || name.isEmpty || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if !status.isEmpty { Text(status).padding().background(.regularMaterial) }
             }
             .navigationTitle("Профиль")
             .navigationBarTitleDisplayMode(.inline)
@@ -87,6 +154,9 @@ struct Letter: Identifiable, Decodable {
 
 @available(iOS 16.0, *)
 struct Messenger: View {
+    @AppStorage("dwelTheme") private var theme = 0
+    @AppStorage("dwelRefresh") private var automatic = false
+    @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
     @State private var stats: DwelStats?
     @AppStorage("dwelServer") private var server = ""
@@ -129,7 +199,7 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
-            let reasons = [401:"Подтверди вход в боте. Запрос действует пять минут.", 404:"Номер не найден.",
+            let reasons = [403:"Нет прав.", 409:"Имя занято.", 401:"Подтверди вход в боте. Запрос действует пять минут.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Не удалось отправить запрос через бота."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
@@ -177,7 +247,7 @@ struct Messenger: View {
     var conversations: [String] {
         var seen = Set<String>()
         return letters.reversed().compactMap { item in
-            let other = item.sender == number ? item.recipient : item.sender
+            let other = item.recipient.hasPrefix("#") || item.sender == number ? item.recipient : item.sender
             return seen.insert(other).inserted ? other : nil
         }
     }
@@ -223,12 +293,25 @@ struct Messenger: View {
                         Button { openProfile() } label: {
                             Label("Мой профиль", systemImage: "person.crop.circle")
                         }
+                        NavigationLink("Настройки") {
+                            Form {
+                                Picker("Оформление", selection: $theme) {
+                                    Text("Системное").tag(0)
+                                    Text("Светлое").tag(1)
+                                    Text("Тёмное").tag(2)
+                                }
+                                Text("Размер текста").font(.system(size: fontSize))
+                                Slider(value: $fontSize, in: 14...28, step: 1)
+                                Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
+                                NavigationLink("Анимации") { MotionGallery() }
+                            }.navigationTitle("Настройки")
+                        }
                         Button("Обновить сообщения") { run { try await refresh() } }
                         Button("Выйти", role: .destructive) { reset() }
                     }
                     Section("Диалоги") {
-                        TextField("Номер собеседника", text: $peer)
-                            .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        TextField("Номер, #чат или @бот", text: $peer)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
                             .onChange(of: peer) { _ in draft = "" }
                         ForEach(conversations, id: \.self) { other in
                             Button(other) { peer = other }
@@ -236,7 +319,7 @@ struct Messenger: View {
                     }
                     if !peer.isEmpty {
                         Section(peer) {
-                            Button("Профиль собеседника") { openProfile(peer) }
+                            if peer.hasPrefix("+") { Button("Профиль собеседника") { openProfile(peer) } }
                             TextField("Сообщение", text: $draft, axis: .vertical)
                             Button("Отправить") {
                                 run {
@@ -249,11 +332,11 @@ struct Messenger: View {
                         Section("Переписка") {
                             ForEach(letters.reversed()) { item in
                                 let mine = item.sender == number
-                                if (mine ? item.recipient : item.sender) == peer {
+                                if (mine || item.recipient.hasPrefix("#") ? item.recipient : item.sender) == peer {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text((mine ? "Вы" : peer) + " · " + chatListTimestamp(item.sent, now: Date()))
+                                        Text((mine ? "Вы" : item.sender) + " · " + chatListTimestamp(item.sent, now: Date()))
                                             .font(.caption.bold()).foregroundColor(.secondary)
-                                        Text(item.body).textSelection(.enabled)
+                                        Text(item.body).font(.system(size: fontSize)).textSelection(.enabled)
                                     }
                                     .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
                                 }
@@ -263,9 +346,31 @@ struct Messenger: View {
                 }
             }
             .disabled(busy)
+            .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
+            .task(id: automatic && !token.isEmpty) {
+                while automatic && !token.isEmpty && !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { break }
+                    if !busy && profile == nil {
+                        let session = token
+                        if let data = try? await request("messages"), session == token, !busy,
+                           let items = try? JSONDecoder().decode([Letter].self, from: data) {
+                            letters = items
+                        }
+                    }
+                }
+            }
             .navigationTitle("DwelGram")
             .sheet(item: $profile) { selected in
-                ProfileCard(profile: selected, stats: stats)
+                ProfileCard(profile: selected, stats: stats) { path, values in
+                    let response = try await request(path, values)
+                    if path == "spaces" {
+                        let space = try JSONDecoder().decode([String:String].self, from: response)
+                        peer = space["address"] ?? ""
+                        return "Создано " + peer
+                    }
+                    openProfile()
+                    return "Начислено"
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 if busy { ProgressView().padding() }

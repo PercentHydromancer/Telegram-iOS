@@ -21,6 +21,11 @@ def connect():
       ticket TEXT PRIMARY KEY, account TEXT, expires INTEGER, approved INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS collectibles(
       serial INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT UNIQUE, animation TEXT);
+    CREATE TABLE IF NOT EXISTS awards(
+      id INTEGER PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created INTEGER);
+    CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
+    CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
+    CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
     CREATE TABLE IF NOT EXISTS messages(
       id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
     """)
@@ -45,7 +50,9 @@ def screen(db, owner, action):
     if action == "donate":
         return "Спасибо за поддержку 💙 Приём донатов пока отключён.", BACK
     if action == "stars":
-        return "⭐ Оплата через Telegram Stars пока не подключена.", BACK
+        rows = db.execute("""SELECT accounts.id,coalesce(sum(awards.stars),0) FROM accounts
+            LEFT JOIN awards ON accounts.id=awards.account WHERE accounts.owner=? GROUP BY accounts.id""",(owner,))
+        return "⭐ Звёзды DwelGram\n" + ("\n".join(f"{n} · {v}" for n,v in rows) or "Сначала выбери номер."), BACK
     return HOME
 
 

@@ -25,7 +25,8 @@ class Login(Number):
     ticket: str = Field(min_length=30,max_length=64)
 
 
-class Letter(Number):
+class Letter(BaseModel):
+    number: str = Field(min_length=2,max_length=40)
     body: str = Field(min_length=1, max_length=4000)
 
 
@@ -95,10 +96,18 @@ def send(data: Letter, authorization: str = Header("")):
         sender = identity(db,authorization)
         if not data.body.strip():
             raise HTTPException(422)
-        if not db.execute("SELECT 1 FROM accounts WHERE id=?", (data.number,)).fetchone():
+        address = data.number
+        space = db.execute("SELECT reply FROM spaces WHERE address=?", (address,)).fetchone()
+        if space:
+            if address.startswith("#") and not db.execute(
+                    "SELECT 1 FROM members WHERE address=? AND account=?", (address,sender)).fetchone():
+                raise HTTPException(403)
+        elif not db.execute("SELECT 1 FROM accounts WHERE id=?", (address,)).fetchone():
             raise HTTPException(404)
-        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",
-                   (sender,data.number,data.body,int(time.time())))
+        insert = "INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)"
+        db.execute(insert,(sender,address,data.body,int(time.time())))
+        if space and space[0]:
+            db.execute(insert,(address,sender,space[0],int(time.time())))
     return {"ok":True}
 
 
@@ -107,8 +116,8 @@ def inbox(authorization: str = Header("")):
     with closing(bot.connect()) as db:
         user = identity(db,authorization)
         db.row_factory = sqlite3.Row
-        rows = db.execute("SELECT * FROM messages WHERE sender=? OR recipient=? ORDER BY id DESC LIMIT 100",
-                          (user,user)).fetchall()
+        rows = db.execute("SELECT * FROM messages WHERE sender=? OR recipient=? OR (recipient LIKE '#%' AND recipient IN (SELECT address FROM members WHERE account=?)) ORDER BY id DESC LIMIT 100",
+                          (user,user,user)).fetchall()
         return [dict(row) for row in reversed(rows)]
 
 
@@ -130,8 +139,13 @@ def profile(authorization: str = Header(""), number: str | None = None):
             raise HTTPException(404)
         admin = is_admin(db, target)
         gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
-        return {"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
+        result = {"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
                 "canAdmin": admin and target == user}
+        result["gifts"] = [dict(name=g,count=c) for g,c in db.execute(
+            "SELECT gift,count(*) FROM awards WHERE account=? AND gift IS NOT NULL GROUP BY gift",(target,))]
+        if target == user:
+            result["stars"] = db.execute("SELECT coalesce(sum(stars),0) FROM awards WHERE account=?", (user,)).fetchone()[0]
+        return result
 
 
 @app.get("/admin/stats")
@@ -141,3 +155,52 @@ def stats(authorization: str = Header("")):
             raise HTTPException(403)
         return {"accounts": db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
                 "messages": db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]}
+
+
+class Award(Number):
+    stars: int = Field(default=0,ge=0,le=1000000)
+    gift: str | None = None
+
+
+@app.post("/admin/award")
+def award(data: Award, authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        actor = identity(db,authorization)
+        if not is_admin(db,actor):
+            raise HTTPException(403)
+        if data.gift not in (None,"Сердце","Роза","Мишка") or not (data.stars or data.gift):
+            raise HTTPException(422)
+        if not db.execute("SELECT 1 FROM accounts WHERE id=?", (data.number,)).fetchone():
+            raise HTTPException(404)
+        db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,?,?)",
+                   (actor,data.number,data.stars,data.gift,int(time.time())))
+    return {"ok":True}
+
+
+class Space(BaseModel):
+    name: str = Field(pattern=r"^[a-zA-Zа-яА-ЯёЁ0-9_]{2,32}$")
+    members: str = Field(default="",max_length=2000)
+    reply: str = Field(default="",max_length=1000)
+
+
+@app.post("/spaces")
+def create_space(data: Space, authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        actor = identity(db,authorization)
+        if not is_admin(db,actor):
+            raise HTTPException(403)
+        reply = data.reply.strip()
+        address = ("@" if reply else "#") + data.name
+        members = {n.strip() for n in data.members.split(",") if n.strip()} | {actor}
+        if len(members)>100 or (reply and data.members):
+            raise HTTPException(422)
+        if not db.execute("INSERT OR IGNORE INTO spaces VALUES(?,?,?)",(address,actor,reply)).rowcount:
+            raise HTTPException(409)
+        for n in members:
+            if not db.execute("SELECT 1 FROM accounts WHERE id=?", (n,)).fetchone():
+                raise HTTPException(404)
+            db.execute("INSERT INTO members VALUES(?,?)",(address,n))
+        if not reply:
+            db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",
+                       (actor,address,"Чат создан",int(time.time())))
+        return {"address":address}
