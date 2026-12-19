@@ -1,0 +1,39 @@
+name: DwelGram complete source
+on:
+  push:
+    branches: [dwelgram]
+    paths:
+      - ".github/workflows/dwelgram-source.yml"
+      - "Telegram/Telegram-iOS/DwelGram/**"
+      - "DwelGram/**"
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git fetch --depth=1 origin 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          python3 DwelGram/check_sources.py
+          git ls-files --recurse-submodules -z > "$RUNNER_TEMP/paths"
+          tar -czf "$RUNNER_TEMP/DwelGram.tar.gz" --null --no-recursion -T "$RUNNER_TEMP/paths"
+          tar -dzf "$RUNNER_TEMP/DwelGram.tar.gz"
+          python3 - <<'PY'
+          import tarfile,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          paths=(root/"paths").read_bytes().decode().rstrip("\0").split("\0")
+          with tarfile.open(root/"DwelGram.tar.gz") as t:
+              assert sorted(t.getnames())==sorted(paths)
+          print(len(paths),"files archived")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DwelGram-source-with-dependencies
+          path: ${{ runner.temp }}/DwelGram.tar.gz
+          compression-level: 0
