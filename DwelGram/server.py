@@ -1,4 +1,7 @@
 import base64
+import re
+from urllib.parse import urlsplit
+from fastapi.responses import HTMLResponse
 import hashlib
 import os
 import secrets
@@ -151,8 +154,9 @@ def send(data: Letter, authorization: str = Header("")):
                 db.execute(insert,(address,sender,"🤖 "+answer[0],int(time.time())))
         if photo:
             db.execute("INSERT INTO photos VALUES(?,?)",(message_id,photo))
-        if space and space[0]:
-            db.execute(insert,(address,sender,space[0],int(time.time())))
+        if space and address.startswith("@") and data.body.strip().split(maxsplit=1)[:1]==["/start"]:
+            text=space[0] or f"Привет! Это {address}. Ваш ID в DwelGram — {user_id(db,sender)}."
+            db.execute(insert,(address,sender,text,int(time.time())))
     return {"ok":True}
 
 
@@ -238,14 +242,14 @@ def is_admin(db, number):
 
 @app.get("/profile")
 def profile(authorization: str = Header(""), number: str | None = None):
-    with closing(bot.connect()) as db:
+    with closing(bot.connect()) as db,db:
         user = identity(db, authorization)
         target = user if number is None else number
         if not db.execute("SELECT 1 FROM accounts WHERE id=?", (target,)).fetchone():
             raise HTTPException(404)
         admin = is_admin(db, target)
         gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
-        result = {"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
+        result = {"uid":user_id(db,target),"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
                 "canAdmin": admin and target == user}
         info = db.execute("SELECT name,avatar FROM identities WHERE account=?", (target,)).fetchone()
         if info:
@@ -272,7 +276,7 @@ def profile(authorization: str = Header(""), number: str | None = None):
         public_name=db.execute("SELECT handle FROM usernames WHERE target=?",(target,)).fetchone()
         if public_name:
             result["handle"]=public_name[0]
-        result["collection"] = [dict(serial=a,name=g,variant=v) for a,g,v in db.execute(
+        result["collection"] = [dict(serial=a,name=g,variant=v,code=gift_code(db,a)) for a,g,v in db.execute(
             "SELECT id,gift,variant FROM awards JOIN upgrades ON award=id WHERE account=? ORDER BY id DESC",(target,))]
         if not result["collection"]:
             result.pop("collection")
@@ -573,16 +577,18 @@ def transfer(data: Transfer, authorization: str = Header("")):
             row = db.execute("SELECT id,gift FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
         if not row:
             raise HTTPException(409)
-        if data.serial: db.execute("DELETE FROM listings WHERE award=?",(data.serial,))
+
         # Star credits stay with the original recipient, even for combined awards.
         credit = db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=? RETURNING stars",(row[0],user)).fetchone()
         if not credit:
             raise HTTPException(409)
+        if data.serial:
+            clear_listing(db,data.serial)
         if credit[0]:
             db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(user,user,credit[0],int(time.time())))
         if not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=? AND EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id)=? RETURNING id",(data.number,row[0],user,bool(data.serial))).fetchone():
             raise HTTPException(409)
-        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(user,data.number,"🎁 "+row[1]+(" №"+str(row[0]) if data.serial else ""),int(time.time())))
+        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(user,data.number,gift_text(db,row[0],row[1]),int(time.time())))
     return {"ok":True}
 
 
@@ -694,7 +700,7 @@ def create_bot(data:CreateBot,request:Request,authorization:str=Header("")):
 def my_bots(authorization:str=Header("")):
     with closing(bot.connect()) as db:
         user=identity(db,authorization)
-        return [dict(username=a,name=b) for a,b in db.execute("SELECT spaces.address,label FROM spaces JOIN botkeys ON spaces.address=botkeys.address WHERE creator=? ORDER BY label",(user,))]
+        return [dict(username=a,name=b,welcome=w,url=u or "") for a,b,w,u in db.execute("SELECT spaces.address,label,reply,url FROM spaces JOIN botkeys ON spaces.address=botkeys.address LEFT JOIN miniapps ON miniapps.address=spaces.address WHERE creator=? ORDER BY label",(user,))]
 
 
 @app.post("/botfather/rotate")
@@ -725,16 +731,16 @@ def bot_me(authorization:str=Header("")):
 
 @app.get("/bot/v1/getUpdates")
 def updates(offset:int=0,limit:int=50,authorization:str=Header("")):
-    with closing(bot.connect()) as db:
+    with closing(bot.connect()) as db,db:
         address,_=api_bot(db,authorization)
         if offset<0 or offset>9223372036854775807 or not 1<=limit<=100:
             raise HTTPException(422)
         items=db.execute("SELECT id,sender,body,sent FROM messages WHERE recipient=? AND id>=? ORDER BY id LIMIT ?",(address,offset,limit))
-        return {"ok":True,"result":[{"update_id":i,"message":{"message_id":i,"date":sent,"chat":{"id":sender,"type":"private"},"text":body}} for i,sender,body,sent in items]}
+        return {"ok":True,"result":[{"update_id":i,"message":{"message_id":i,"date":sent,"from":{"id":user_id(db,sender)},"chat":{"id":sender,"type":"private"},"text":body}} for i,sender,body,sent in items]}
 
 
 class BotMessage(BaseModel):
-    chat_id:str=Field(min_length=2,max_length=40)
+    chat_id:str | int
     text:str=Field(min_length=1,max_length=4000)
 
 
@@ -743,12 +749,17 @@ def bot_send(data:BotMessage,request:Request,authorization:str=Header("")):
     with closing(bot.connect()) as db,db:
         address,_=api_bot(db,authorization)
         limit_auth(request,"reply"+address,60)
-        if not data.text.strip():
+        target=str(data.chat_id)
+        if target.isascii() and target.isdigit() and len(target)<=10:
+            found=db.execute("SELECT account FROM userids WHERE uid=?",(int(target),)).fetchone()
+            if not found: raise HTTPException(403)
+            target=found[0]
+        if len(target)>40 or not data.text.strip():
             raise HTTPException(422)
-        if not db.execute("SELECT 1 FROM messages WHERE sender=? AND recipient=?",(data.chat_id,address)).fetchone():
+        if not db.execute("SELECT 1 FROM messages WHERE sender=? AND recipient=?",(target,address)).fetchone():
             raise HTTPException(403)
         sent=int(time.time())
-        mid=db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?) RETURNING id",(address,data.chat_id,data.text,sent)).fetchone()[0]
+        mid=db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?) RETURNING id",(address,target,data.text,sent)).fetchone()[0]
         return {"ok":True,"result":{"message_id":mid,"date":sent,"text":data.text,"chat":{"id":data.chat_id,"type":"private"}}}
 
 
@@ -809,9 +820,9 @@ class Listing(BaseModel):
 
 @app.get("/market")
 def market(authorization:str=Header("")):
-    with closing(bot.connect()) as db:
+    with closing(bot.connect()) as db,db:
         user=identity(db,authorization)
-        return [dict(serial=a,name=g,variant=v,price=p,seller=h or n or "Участник",mine=u==user,ref=r)
+        return [dict(serial=a,name=g,variant=v,price=p,seller=h or n or "Участник",mine=u==user,ref=r,code=gift_code(db,a))
             for a,g,v,p,h,n,u,r in db.execute("""SELECT awards.id,gift,variant,price,usernames.handle,identities.name,seller,ref
             FROM listings JOIN awards ON awards.id=listings.award AND awards.account=seller
             JOIN upgrades ON upgrades.award=awards.id LEFT JOIN identities ON identities.account=seller
@@ -823,7 +834,7 @@ def list_gift(data:Listing,authorization:str=Header("")):
         user=identity(db,authorization)
         if not db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=? AND EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id)",(data.serial,user)).rowcount:
             raise HTTPException(403)
-        db.execute("DELETE FROM listings WHERE award=?",(data.serial,))
+        clear_listing(db,data.serial)
         if data.price:
             db.execute("INSERT INTO listings VALUES(?,?,?,?)",(data.serial,user,data.price,secrets.token_hex(16)))
         return {"ok":True}
@@ -831,19 +842,209 @@ def list_gift(data:Listing,authorization:str=Header("")):
 class Order(BaseModel):
     ref:str=Field(pattern="^[0-9a-f]{32}$")
 
-@app.post("/market/buy")
-def purchase(data:Order,authorization:str=Header("")):
+def user_id(db,account):
+    for _ in range(10):
+        row=db.execute("SELECT uid FROM userids WHERE account=?",(account,)).fetchone()
+        if row: return row[0]
+        db.execute("INSERT OR IGNORE INTO userids VALUES(?,?)",(account,100000000+secrets.randbelow(900000000)))
+    raise HTTPException(503)
+
+
+class SettingsBot(BotName):
+    welcome:str=Field(max_length=1000)
+    url:str=Field(max_length=1024)
+
+
+@app.post("/botfather/settings")
+def configure_bot(data:SettingsBot,authorization:str=Header("")):
     with closing(bot.connect()) as db,db:
-        user=identity(db,authorization)
-        if not db.execute("UPDATE accounts SET owner=owner WHERE id=?",(user,)).rowcount: raise HTTPException(403)
-        row=db.execute("DELETE FROM listings WHERE ref=? AND seller<>? RETURNING award,seller,price",(data.ref,user)).fetchone()
-        if not row: raise HTTPException(409)
-        serial,seller,price=row
-        balance=db.execute("SELECT COALESCE(SUM(stars),0) FROM awards WHERE account=?",(user,)).fetchone()[0]
-        if balance<price: raise HTTPException(402)
-        old=db.execute("SELECT stars FROM awards WHERE id=? AND account=?",(serial,seller)).fetchone()
-        if not old or not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=?",(user,serial,seller)).rowcount:
-            raise HTTPException(409)
-        for account,delta in [(user,-price),(seller,price+old[0])]:
-            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(user,account,delta,int(time.time())))
+        actor=identity(db,authorization)
+        address="@"+data.username.lower()
+        url=data.url.strip()
+        if url:
+            try:
+                parsed=urlsplit(url)
+                if (parsed.scheme!="https" or not parsed.hostname or "." not in parsed.hostname or
+                    parsed.username is not None or parsed.password is not None or parsed.port not in (443,None)
+                    or "\\" in url or any(c.isspace() for c in url)):
+                    raise ValueError()
+            except ValueError:
+                raise HTTPException(422)
+        if not db.execute("UPDATE spaces SET reply=? WHERE address=? AND creator=? AND EXISTS(SELECT 1 FROM botkeys WHERE address=?)",(data.welcome.strip(),address,actor,address)).rowcount:
+            raise HTTPException(403)
+        db.execute("DELETE FROM miniapps WHERE address=?",(address,))
+        if url: db.execute("INSERT INTO miniapps VALUES(?,?)",(address,url))
         return {"ok":True}
+
+
+@app.post("/bots/app")
+def mini_app(data:BotName,authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        address="@"+data.username.lower()
+        row=db.execute("SELECT url FROM miniapps WHERE address=? AND EXISTS(SELECT 1 FROM messages WHERE sender=? AND recipient=? AND (body=? OR body LIKE ?))",(address,user,address,"/start","/start %")).fetchone()
+        return {"url":row[0] if row else ""}
+
+
+@app.get("/mini",response_class=HTMLResponse)
+def example_app():
+    return """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Выбор подарка</title><style>body{font:18px system-ui;text-align:center;background:#eff1f7;padding:15vh 16px}article{padding:24px;background:white;border-radius:28px}div{font-size:72px}button{background:#087fff;color:white;border:0;padding:16px;border-radius:26px;font:inherit}</style>
+    <article>DwelGram<div id="gift">🎁</div><h2>Идея для подарка</h2><p id="note">Подберите знак внимания для друга.</p><button onclick="pick()">Предложить подарок</button></article>
+    <script>let i=0;function pick(){let items=[['🌹','За тёплые слова'],['🚀','В честь нового проекта'],['🏆','За победу'],['🎂','На день рождения'],['🧸','Чтобы обнять на расстоянии']];let t=items[i++%items.length];document.getElementById('gift').textContent=t[0];document.getElementById('note').textContent=t[1]}</script></html>"""
+
+
+def gift_code(db,serial):
+    row=db.execute("SELECT code FROM giftlinks WHERE award=?",(serial,)).fetchone()
+    if not row:
+        db.execute("INSERT OR IGNORE INTO giftlinks VALUES(?,?)",(serial,secrets.token_hex(16)))
+        row=db.execute("SELECT code FROM giftlinks WHERE award=?",(serial,)).fetchone()
+    return row[0]
+
+
+def gift_text(db,serial,name):
+    return f"🎁 {name} #{serial}\nhttps://dwelgram-mobile-api.onrender.com/g/{gift_code(db,serial)}"
+
+
+def clear_listing(db,serial):
+    db.execute("DELETE FROM bids WHERE ref IN (SELECT ref FROM listings WHERE award=?)",(serial,))
+    db.execute("DELETE FROM listings WHERE award=?",(serial,))
+
+
+def lock_balance(db,user,amount):
+    if not db.execute("UPDATE accounts SET owner=owner WHERE id=?",(user,)).rowcount: raise HTTPException(403)
+    balance=db.execute("SELECT COALESCE(SUM(stars),0) FROM awards WHERE account=?",(user,)).fetchone()[0]
+    if balance<amount: raise HTTPException(402)
+
+
+def settle(db,buyer,ref,amount=None,owner=None,ticket=None,recipient=None):
+    target=recipient or buyer
+    if not db.execute("SELECT 1 FROM accounts WHERE id=?",(target,)).fetchone(): raise HTTPException(404)
+    lock_balance(db,buyer,0)
+    row=db.execute("DELETE FROM listings WHERE ref=? AND seller<>? RETURNING award,seller,price",(ref,buyer)).fetchone()
+    if not row: raise HTTPException(409)
+    serial,seller,price=row
+    if owner is not None:
+        if seller!=owner: raise HTTPException(403)
+        if not db.execute("DELETE FROM bids WHERE ticket=? AND ref=? AND buyer=? AND amount=?",(ticket,ref,buyer,amount)).rowcount: raise HTTPException(409)
+        price=amount
+    lock_balance(db,buyer,price)
+    old=db.execute("SELECT stars,gift FROM awards WHERE id=? AND account=?",(serial,seller)).fetchone()
+    if not old or not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=?",(target,serial,seller)).rowcount:
+        raise HTTPException(409)
+    db.execute("DELETE FROM bids WHERE ref=?",(ref,))
+    for account,delta in [(buyer,-price),(seller,price+old[0])]:
+        db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,account,delta,int(time.time())))
+    text=gift_text(db,serial,old[1])
+    for sender,receiver,body in [(buyer,target,text),(seller,seller,f"Продано за {price} ⭐\n"+text)]:
+        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(sender,receiver,body,int(time.time())))
+    return {"ok":True,"serial":serial,"code":gift_code(db,serial)}
+
+
+class Buy(Order):
+    number:str|None=Field(default=None,max_length=32)
+
+
+@app.post("/market/buy")
+def purchase(data:Buy,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        return settle(db,identity(db,authorization),data.ref,recipient=data.number)
+
+
+class Bid(Order):
+    amount:int=Field(gt=0,le=1000000)
+
+
+@app.post("/market/offer")
+def offer(data:Bid,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        buyer=identity(db,authorization)
+        lock_balance(db,buyer,data.amount)
+        if not db.execute("UPDATE listings SET price=price WHERE ref=? AND seller<>?",(data.ref,buyer)).rowcount:
+            raise HTTPException(409)
+        db.execute("DELETE FROM bids WHERE ref=? AND buyer=?",(data.ref,buyer))
+        db.execute("INSERT INTO bids VALUES(?,?,?,?)",(data.ref,buyer,data.amount,secrets.token_hex(16)))
+        return {"ok":True}
+
+
+@app.get("/market/offers")
+def offers(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        actor=identity(db,authorization)
+        return [dict(ticket=t,name=g,serial=a,amount=p,incoming=s==actor,person=h or n or "Участник")
+            for t,g,a,p,s,h,n in db.execute("""SELECT ticket,gift,award,amount,seller,handle,name FROM bids
+                JOIN listings ON listings.ref=bids.ref JOIN awards ON awards.id=award
+                LEFT JOIN usernames ON usernames.target=buyer LEFT JOIN identities ON identities.account=buyer
+                WHERE seller=? OR buyer=? ORDER BY amount DESC""",(actor,actor))]
+
+
+class Decision(BaseModel):
+    ticket:str=Field(pattern="^[0-9a-f]{32}$")
+    accept:bool
+
+
+@app.post("/market/decide")
+def decide(data:Decision,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        actor=identity(db,authorization)
+        item=db.execute("SELECT bids.ref,buyer,amount,seller FROM bids JOIN listings ON bids.ref=listings.ref WHERE ticket=?",(data.ticket,)).fetchone()
+        if not item or actor not in (item[1],item[3]): raise HTTPException(404)
+        if data.accept:
+            if actor!=item[3]: raise HTTPException(403)
+            return settle(db,item[1],item[0],item[2],actor,data.ticket)
+        if not db.execute("DELETE FROM bids WHERE ticket=?",(data.ticket,)).rowcount: raise HTTPException(409)
+        return {"ok":True}
+
+
+PRICES={"Сердце":15,"Мишка":15,"Подарок":25,"Роза":25,"Торт":50,"Букет":50,"Ракета":50,"Кубок":100,"Кольцо":100,"Бриллиант":100,"Шампанское":50,"Звезда":50}
+
+
+class StoreOrder(Number):
+    gift:str=Field(max_length=32)
+    receipt:str=Field(pattern="^[a-fA-F0-9-]{36}$")
+
+
+@app.post("/gifts/buy")
+def buy_gift(data:StoreOrder,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        buyer=identity(db,authorization)
+        if data.gift not in PRICES: raise HTTPException(422)
+        price=PRICES[data.gift]
+        lock_balance(db,buyer,0)
+        existing=db.execute("SELECT award FROM storeorders WHERE buyer=? AND receipt=?",(buyer,data.receipt)).fetchone()
+        if existing: return {"serial":existing[0],"code":gift_code(db,existing[0])}
+        lock_balance(db,buyer,price)
+        if not db.execute("SELECT 1 FROM accounts WHERE id=?",(data.number,)).fetchone(): raise HTTPException(404)
+        now=int(time.time())
+        db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,buyer,-price,now))
+        serial=db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,0,?,?) RETURNING id",(buyer,data.number,data.gift,now)).fetchone()[0]
+        db.execute("INSERT INTO storeorders VALUES(?,?,?)",(buyer,data.receipt,serial))
+        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(buyer,data.number,gift_text(db,serial,data.gift),now))
+        return {"serial":serial,"code":gift_code(db,serial)}
+
+
+@app.post("/gifts/info")
+def details_gift(data:Order,authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        actor=identity(db,authorization)
+        row=db.execute("""SELECT awards.id,gift,variant,handle,name,awards.account,price,listings.ref
+        FROM giftlinks JOIN awards ON awards.id=giftlinks.award
+        LEFT JOIN upgrades ON upgrades.award=awards.id LEFT JOIN identities ON identities.account=awards.account
+        LEFT JOIN usernames ON usernames.target=awards.account LEFT JOIN listings ON listings.award=awards.id
+        WHERE code=?""",(data.ref,)).fetchone()
+        if not row: raise HTTPException(404)
+        a,g,v,h,n,u,p,r=row
+        issued=db.execute("SELECT COUNT(*) FROM awards WHERE gift=?",(g,)).fetchone()[0]
+        return dict(serial=a,name=g,variant=v or "Обычный",seller=h or n or "Участник",mine=u==actor,price=p or 0,ref=r or "",code=data.ref,issued=issued)
+
+
+@app.get("/g/{code}",response_class=HTMLResponse)
+def gift_page(code:str):
+    if not re.fullmatch("[a-f0-9]{32}",code): raise HTTPException(404)
+    with closing(bot.connect()) as db:
+        row=db.execute("SELECT award FROM giftlinks WHERE code=?",(code,)).fetchone()
+        if not row: raise HTTPException(404)
+    return f"""<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8">
+    <title>Подарок DwelGram</title><body style="text-align:center;font:18px system-ui;padding:20vh 8px;background:#eff1f7">
+    <div style="font-size:74px">🎁</div><h2>Подарок #{row[0]}</h2><p>Коллекция DwelGram</p>
+    <a style="display:inline-block;padding:16px;background:#0786ff;color:white;border-radius:28px;text-decoration:none" href="dwelgram://gift/{code}">Открыть в DwelGram</a></body></html>"""

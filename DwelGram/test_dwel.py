@@ -87,7 +87,7 @@ class DwelTest(unittest.TestCase):
         n = self.number(12345)
         with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
             mine = self.client.get("/profile",headers=admin).json()
-            gift = dict(gifts=[],serial=mine["serial"],animation=mine["animation"])
+            gift = dict(gifts=[],uid=mine["uid"],serial=mine["serial"],animation=mine["animation"])
             self.assertTrue(gift["serial"])
             self.assertEqual(mine,
                              dict(**gift,stars=0,number=n,title="Разработчик",canAdmin=True))
@@ -379,3 +379,52 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.get("/profile",headers=a).json()["emoji"],"🔥")
         self.assertEqual(post("devices/end",a).status_code,200)
         self.assertTrue(self.client.get("/devices",headers=a).json()[0]["current"])
+
+    def test_dwel_id_and_miniapp(self):
+        a,b=self.auth(10),self.auth(11)
+        uid=self.client.get("/profile",headers=b).json()["uid"]
+        self.assertNotEqual(uid,self.client.get("/profile",headers=a).json()["uid"])
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        name="mytestbot"
+        key={"Authorization":"Bearer "+post("botfather/create",a,username=name,name="Test").json()["token"]}
+        params=dict(username=name,url="https://dwelgram-mobile-api.onrender.com/mini",welcome="Привет")
+        self.assertEqual(post("botfather/settings",b,**params).status_code,403)
+        self.assertEqual(post("botfather/settings",a,**dict(params,url="javascript:alert(1)")).status_code,422)
+        self.assertEqual(post("botfather/settings",a,**params).status_code,200)
+        self.assertEqual(post("bots/app",b,username=name).json()["url"],"")
+        post("messages",b,number="@"+name,body="/start")
+        self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"Привет")
+        self.assertEqual(self.client.get("/bot/v1/getUpdates",headers=key).json()["result"][0]["message"]["from"]["id"],uid)
+        self.assertEqual(post("bot/v1/sendMessage",key,chat_id=uid,text="Ответ").status_code,200)
+        self.assertEqual(post("bots/app",b,username=name).json()["url"],params["url"])
+        post("messages",b,number="@"+name,body="не команда")
+        self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"не команда")
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_shop_offer_and_links(self):
+        a,b,c=self.auth(10),self.auth(11),self.auth(12)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        def get(path,h):return self.client.get("/"+path,headers=h).json()
+        order=dict(receipt="0"*36,gift="Сердце",number=self.number(11))
+        self.assertEqual(post("gifts/buy",a,**order).status_code,402)
+        post("admin/award",a,number=self.number(10),stars=50)
+        item=post("gifts/buy",a,**order).json()
+        self.assertEqual(item,post("gifts/buy",a,**order).json())
+        self.assertEqual(get("profile",a)["stars"],35)
+        self.assertIn(item["code"],get("messages",b)[-1]["body"])
+        self.assertEqual(self.client.get("/g/"+item["code"]).status_code,200)
+        self.assertIn("dwelgram://gift/",self.client.get("/g/"+item["code"]).text)
+        serial=post("gifts/upgrade",b,gift="Сердце").json()["serial"]
+        self.assertEqual(serial,item["serial"])
+        post("market/list",b,serial=serial,price=30)
+        ref=get("market",a)[0]["ref"]
+        self.assertEqual(post("market/offer",a,ref=ref,amount=21).status_code,200)
+        offer=get("market/offers",b)[0]
+        self.assertEqual(get("market/offers",c),[])
+        for user,expected in [(a,403),(c,404),(b,200),(b,404)]:
+            self.assertEqual(post("market/decide",user,accept=True,ticket=offer["ticket"]).status_code,expected)
+        self.assertEqual(get("profile",a)["stars"],14)
+        self.assertEqual(get("profile",b)["stars"],21)
+        self.assertTrue(post("gifts/info",a,ref=item["code"]).json()["mine"])
+        self.assertEqual(get("market/offers",a),[])
+        self.assertIn("#"+str(serial),get("messages",a)[-1]["body"])
