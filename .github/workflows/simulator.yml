@@ -50,7 +50,7 @@ jobs:
           sips -Z 1050 phone.png --out "$RUNNER_TEMP/phone.png"
           base64 -i "$RUNNER_TEMP/phone.png" -b 4000 | sed "s/^/SCREEN-phone-/"
           xcrun simctl terminate "$id" org.dwelgram.mobile
-          xcrun simctl launch "$id" org.dwelgram.mobile -DwelThreadPreview -AppleLanguages '(ru)'
+          xcrun simctl launch "$id" org.dwelgram.mobile -DwelThreadPreview -AppleLocale ru_RU -AppleLanguages '(ru)'
           sleep 4
           xcrun simctl io "$id" screenshot thread.png
           sips -Z 1050 thread.png --out "$RUNNER_TEMP/thread.png"
