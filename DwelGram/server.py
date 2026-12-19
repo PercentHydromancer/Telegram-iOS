@@ -1,6 +1,7 @@
-import sqlite3
 import hashlib
+import os
 import secrets
+import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import closing
@@ -112,3 +113,33 @@ def inbox(authorization: str = Header("")):
         rows = db.execute("SELECT * FROM messages WHERE sender=? OR recipient=? ORDER BY id DESC LIMIT 100",
                           (user,user)).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+
+def is_admin(db, number):
+    owner = os.getenv("DWEL_ADMIN_ID", "")
+    prefix = os.getenv("DWEL_ADMIN_PREFIX", "+7")
+    if prefix not in bot.PREFIXES or not owner.isascii() or not owner.isdecimal():
+        return False
+    row = db.execute("SELECT owner FROM accounts WHERE id=? AND prefix=?", (number, prefix)).fetchone()
+    return bool(row and row[0] > 0 and str(row[0]) == owner)
+
+
+@app.get("/profile")
+def profile(authorization: str = Header(""), number: str | None = None):
+    with closing(bot.connect()) as db:
+        user = identity(db, authorization)
+        target = user if number is None else number
+        if not db.execute("SELECT 1 FROM accounts WHERE id=?", (target,)).fetchone():
+            raise HTTPException(404)
+        admin = is_admin(db, target)
+        return {"number": target, "title": "Разработчик" if admin else None,
+                "canAdmin": admin and target == user}
+
+
+@app.get("/admin/stats")
+def stats(authorization: str = Header("")):
+    with closing(bot.connect()) as db:
+        if not is_admin(db, identity(db, authorization)):
+            raise HTTPException(403)
+        return {"accounts": db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
+                "messages": db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]}

@@ -825,6 +825,7 @@ framework_exported_symbols(
         "//submodules/TelegramUI:TelegramUI",
         ":Main",
         ":Lib",
+        ":DwelGramUI",
         ":ShareExtensionLib",
         ":NotificationContentExtensionLib",
         ":BroadcastUploadExtensionLib",
@@ -1052,6 +1053,7 @@ framework_exported_symbols(
     clients = [
         ":Main",
         ":Lib",
+        ":DwelGramUI",
         ":ShareExtensionLib",
         ":NotificationContentExtensionLib",
         ":BroadcastUploadExtensionLib",
@@ -2206,4 +2208,51 @@ filegroup(
         "Telegram-iOS/en.lproj/Localizable.strings",
     ],
     visibility = ["//submodules/ChatListUI:__pkg__"],
+)
+
+# Independent DwelGram service, sharing the iOS application and UI frameworks.
+objc_library(
+    name = "DwelGramMain",
+    srcs = ["Telegram-iOS/main.m"],
+    defines = ["DWELGRAM=1"],
+)
+
+swift_library(
+    name = "DwelGramUI",
+    srcs = glob(["Telegram-iOS/DwelGram/*.swift"]),
+    alwayslink = True,
+    deps = ["//submodules/AvatarPlaceholderColors:AvatarPlaceholderColors"],
+)
+
+plist_fragment(
+    name = "DwelGramInfo",
+    extension = "plist",
+    template = """
+    <key>CFBundleDisplayName</key>
+    <string>DwelGram</string>
+    <key>CFBundleName</key>
+    <string>DwelGram</string>
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
+    """,
+)
+
+ios_application(
+    name = "DwelGram",
+    bundle_id = telegram_bundle_id + ".dwelgram",
+    families = ["iphone", "ipad"],
+    minimum_os_version = "16.0",
+    infoplists = [":DwelGramInfo", ":BuildNumberInfoPlist", ":VersionInfoPlist"],
+    resources = [":LaunchScreen"],
+    frameworks = [
+        ":MtProtoKitFramework",
+        ":SwiftSignalKitFramework",
+        ":PostboxFramework",
+        ":TelegramCoreFramework",
+        ":WidgetRuntimeFramework",
+        ":TelegramUIFramework",
+    ],
+    deps = [":DwelGramMain", ":Lib", ":DwelGramUI"],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
 )

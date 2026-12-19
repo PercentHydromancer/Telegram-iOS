@@ -1,9 +1,73 @@
+import AvatarPlaceholderColors
 import Foundation
 import SwiftUI
+import UIKit
 
-@main
-struct DwelGram: App {
-    var body: some Scene { WindowGroup { Messenger() } }
+@available(iOS 16.0, *)
+@objc(DwelGramDelegate)
+final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIHostingController(rootView: Messenger())
+        self.window = window
+        window.makeKeyAndVisible()
+        return true
+    }
+}
+
+struct DwelProfile: Identifiable, Decodable {
+    let number: String
+    let title: String?
+    let canAdmin: Bool
+    var id: String { number }
+}
+
+struct DwelStats: Decodable {
+    let accounts, messages: Int
+}
+
+@available(iOS 16.0, *)
+struct ProfileCard: View {
+    let profile: DwelProfile
+    let stats: DwelStats?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(spacing: 12) {
+                        let index = profile.number.utf8.reduce(0) { $0 + Int($1) } % avatarPlaceholderGradientColors.count
+                        let colors = avatarPlaceholderGradientColors[index].map { Color(uiColor: $0) }
+                        Circle()
+                            .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
+                            .frame(width: 96, height: 96)
+                            .overlay(Text(String(profile.number.suffix(2))).font(.largeTitle.bold()).foregroundColor(.white))
+                        Text(profile.number).font(.headline).textSelection(.enabled)
+                        if let title = profile.title {
+                            Label(title, systemImage: "checkmark.seal.fill")
+                                .font(.subheadline.bold()).foregroundColor(.blue)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Color.blue.opacity(0.1), in: Capsule())
+                        }
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical)
+                }
+                if profile.canAdmin, let stats {
+                    Section("Администратор DwelGram") {
+                        LabeledContent("Аккаунты", value: String(stats.accounts))
+                        LabeledContent("Сообщения", value: String(stats.messages))
+                    }
+                }
+            }
+            .navigationTitle("Профиль")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Готово") { dismiss() } }
+        }
+    }
 }
 
 struct Letter: Identifiable, Decodable {
@@ -11,7 +75,10 @@ struct Letter: Identifiable, Decodable {
     let sender, recipient, body: String
 }
 
+@available(iOS 16.0, *)
 struct Messenger: View {
+    @State private var profile: DwelProfile?
+    @State private var stats: DwelStats?
     // Loopback for the iOS simulator on the server's Mac.
     let base = URL(string: "http://127.0.0.1:8765")!
     @State private var number = ""
@@ -24,8 +91,16 @@ struct Messenger: View {
     @State private var busy = false
     @State private var error = ""
 
-    func request(_ path: String, _ fields: [String:String]? = nil) async throws -> Data {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+    func request(_ path: String, _ fields: [String:String]? = nil, target: String? = nil) async throws -> Data {
+        var url = base.appendingPathComponent(path)
+        if let target {
+            let encoded = target.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+            guard let full = URL(string: url.absoluteString + "?number=" + encoded) else {
+                throw URLError(.badURL)
+            }
+            url = full
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         if let fields {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(fields)
@@ -48,7 +123,22 @@ struct Messenger: View {
         return data
     }
 
+    func openProfile(_ target: String? = nil) {
+        run {
+            let data = try await request("profile", target: target)
+            let result = try JSONDecoder().decode(DwelProfile.self, from: data)
+            stats = nil
+            if result.canAdmin {
+                let metrics = try await request("admin/stats")
+                stats = try JSONDecoder().decode(DwelStats.self, from: metrics)
+            }
+            profile = result
+        }
+    }
+
     func reset() {
+        profile = nil
+        stats = nil
         token = ""; letters = []; draft = ""; peer = ""; number = ""
         requested = false; code = ""; error = ""
     }
@@ -106,6 +196,9 @@ struct Messenger: View {
                     }
                 } else {
                     Section(number) {
+                        Button { openProfile() } label: {
+                            Label("Мой профиль", systemImage: "person.crop.circle")
+                        }
                         Button("Обновить сообщения") { run { try await refresh() } }
                         Button("Выйти", role: .destructive) { reset() }
                     }
@@ -119,6 +212,7 @@ struct Messenger: View {
                     }
                     if !peer.isEmpty {
                         Section(peer) {
+                            Button("Профиль собеседника") { openProfile(peer) }
                             TextField("Сообщение", text: $draft, axis: .vertical)
                             Button("Отправить") {
                                 run {
@@ -146,6 +240,9 @@ struct Messenger: View {
             }
             .disabled(busy)
             .navigationTitle("DwelGram")
+            .sheet(item: $profile) { selected in
+                ProfileCard(profile: selected, stats: stats)
+            }
             .safeAreaInset(edge: .bottom) {
                 if busy { ProgressView().padding() }
                 if !error.isEmpty { Text(error).foregroundColor(.red).padding().background(.regularMaterial) }

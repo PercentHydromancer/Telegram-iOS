@@ -59,6 +59,9 @@ def handle(db, update):
     chat = msg.get("chat", {})
     if chat.get("type") != "private":
         return
+    if not query and msg.get("text") == "/id":
+        telegram("sendMessage", chat_id=chat["id"], text=f"Твой Telegram ID — {chat['id']}")
+        return
     if query:
         if query["from"]["id"] != chat["id"]:
             return

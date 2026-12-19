@@ -76,3 +76,26 @@ class DwelTest(unittest.TestCase):
             self.assertEqual(msg["body"], "Привет")
         self.assertEqual(self.client.get("/messages",headers=c).json(),[])
         self.assertEqual(self.client.get("/messages").status_code,401)
+
+    def test_owner(self):
+        admin, other = self.auth(12345), self.auth(67890)
+        n = self.number(12345)
+        with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
+            self.assertEqual(self.client.get("/profile",headers=admin).json(),
+                             dict(number=n,title="Разработчик",canAdmin=True))
+            public = self.client.get("/profile",headers=other,params={"number":n})
+            self.assertEqual(public.json(),dict(number=n,title="Разработчик",canAdmin=False))
+            self.assertEqual(self.client.get("/admin/stats",headers=other,params={"number":n}).status_code,403)
+            self.assertEqual(self.client.get("/admin/stats",headers=admin).json(),dict(accounts=2,messages=0))
+            self.assertEqual(self.client.get("/profile").status_code,401)
+            self.assertEqual(self.client.get("/admin/stats").status_code,401)
+            private = self.number(12345,"+380")
+            self.assertIsNone(self.client.get("/profile",headers=other,params={"number":private}).json()["title"])
+            os.environ["DWEL_ADMIN_ID"] = ""
+            self.assertEqual(self.client.get("/admin/stats",headers=admin).status_code,403)
+            self.assertIsNone(self.client.get("/profile",headers=admin).json()["title"])
+
+    def test_id_private(self):
+        for kind in ("private", "group"):
+            bot.handle(self.db, {"message":{"text":"/id","chat":{"id":44,"type":kind}}})
+        self.telegram.assert_called_once_with("sendMessage",chat_id=44,text="Твой Telegram ID — 44")
