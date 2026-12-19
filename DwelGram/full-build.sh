@@ -24,6 +24,16 @@ PY
 for module in ICloudResources MediaPlayer TextInputMenu ShareItems TelegramUI/Components/{Chat/ChatInputDictation,MediaEditor,TextFieldComponent,ChatMediaEditorScreen}; do
     sed -i '' '/"-warnings-as-errors",/d' "submodules/$module/BUILD"
 done
+# Unprovisioned archive for later signing. Do not embed a profile when signing is disabled.
+python3 - <<'PATCH'
+from pathlib import Path
+rule = Path("build-system/bazel-rules/rules_apple/apple/internal/ios_rules.bzl")
+text = rule.read_text()
+needle = "if platform_prerequisites.platform.is_device:\n        processor_partials.append(\n            partials.provisioning_profile_partial("
+assert needle in text
+guard = 'if platform_prerequisites.platform.is_device and not (label.name == "DwelGram" and "disable_legacy_signing" in features and not provisioning_profile):'
+rule.write_text(text.replace(needle, guard + needle[needle.index("\n"):], 1))
+PATCH
 echo "Compiling full //Telegram:DwelGram dependency graph"
 printf '\nbuild --features=disable_legacy_signing\nbuild --//Telegram:disableProvisioningProfiles\n' >> .bazelrc
 python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/telegram-bazel-cache" build \
