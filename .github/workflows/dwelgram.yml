@@ -4,6 +4,7 @@ on:
     branches: [dwelgram]
     paths:
       - "Telegram/BUILD"
+      - "Telegram/Telegram-iOS/DwelGram/**"
       - "DwelGram/full-build.sh"
       - ".github/workflows/dwelgram.yml"
       - "submodules/**"

@@ -136,7 +136,14 @@ struct ThreadScreen: View {
             }
             HStack(alignment:.bottom,spacing:5) {
                 if let url=Calls.room(item.body) {
-                    Link("Открыть звонок в Jitsi",destination:url)
+                    Button("Открыть звонок в Jitsi") {
+                        Task { @MainActor in
+                            do {
+                                if item.recipient==user && item.sender.hasPrefix("+") {try await post("calls/join",["id":String(item.id)])}
+                                openURL(url)
+                            } catch {feedback=error.localizedDescription}
+                        }
+                    }
                 } else if let animation=DwelEmoji.animated[item.body] {
                     DwelMotion(name:animation).frame(width:90,height:90).accessibilityLabel(item.body)
                 } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }

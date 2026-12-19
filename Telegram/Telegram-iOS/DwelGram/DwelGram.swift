@@ -50,6 +50,10 @@ struct DwelProfile: Identifiable, Decodable {
     var handle:String? = nil
     var bio:String? = nil
     var birthday:String? = nil
+    var birthdayVisibility:String? = nil
+    var bioVisibility:String? = nil
+    var onlineVisibility:String? = nil
+    var lastSeen:Int? = nil
     var channel:String? = nil
     var automation:String? = nil
     var accent:String? = nil
@@ -106,6 +110,7 @@ struct ProfileCard: View {
                         }
                         if !profile.display.isEmpty { Text(profile.display).font(.title2.bold()).foregroundColor(profile.color) }
                         if let handle=profile.handle { Text("@"+handle) }
+                        if let date=profile.birthday,!date.isEmpty {Label(BirthValue(date).display,systemImage:"birthday.cake")}
                         if let bio=profile.bio,!bio.isEmpty {Text(bio)}
                         if let channel=profile.channel,!channel.isEmpty {Text(channel)}
                         Text(profile.number).font(.headline).textSelection(.enabled)
@@ -221,6 +226,7 @@ struct Letter: Identifiable, Decodable {
     var quoted:Int? = nil
     var excerpt:String? = nil
     var author:String? = nil
+    var joined:Int? = nil
 }
 
 @available(iOS 16.0, *)
@@ -234,8 +240,8 @@ struct Messenger: View {
     private var contacts:[String:String] {
         (try? JSONDecoder().decode([String:[String:String]].self,from:localBook))?[number] ?? [:]
     }
-    private func loadPeer(_ address:String) async {
-        guard address.hasPrefix("+"),peers[address]==nil,!token.isEmpty else{return}
+    private func loadPeer(_ address:String,force:Bool=false) async {
+        guard address.hasPrefix("+"),(force || peers[address]==nil),!token.isEmpty else{return}
         #if targetEnvironment(simulator)
         if token=="simulator-preview" {return}
         #endif
@@ -462,9 +468,12 @@ struct Messenger: View {
         Group {
             switch tab {
             case 2:
-                People(user:number,peers:peers,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
+                People(user:number,peers:peers,load:{await loadPeer($0,force:true)},recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
             case 3:
-                Calls(user:number,letters:invitations) { target,link in
+                Calls(user:number,letters:invitations,peers:peers,contacts:contacts,accept:{id in
+                    _ = try await request("calls/join",["id":String(id)])
+                    try await readInvites()
+                }) { target,link in
                     _ = try await request("messages",["number":target,"body":link])
                     try await refresh()
                     try await readInvites()
@@ -496,8 +505,8 @@ struct Messenger: View {
     }
 
     private func readInvites() async throws {
-        let data=try await request("messages")
-        invitations=Array(try JSONDecoder().decode([Letter].self,from:data).reversed())
+        let data=try await request("calls")
+        invitations=try JSONDecoder().decode([Letter].self,from:data)
     }
 
     private var dialogs: some View {
@@ -624,16 +633,16 @@ struct Messenger: View {
                 restored = true
                 #if targetEnvironment(simulator)
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
-                    tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSamplesettings":1,"-DwelSampleedit":1][mode] ?? 0
+                    tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number="+88800000001"
-                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город")
+                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город",birthday:"2000-02-29",birthdayVisibility:"all")
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
                     peers["+700000001"]=DwelProfile(number:"+700000001",name:"Аня",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     token="simulator-preview"
-                    editor=mode=="-DwelSampleedit"
+                    editor=mode=="-DwelSampleedit" || mode=="-DwelSamplebirthday"
                     return
                 }
                 #endif

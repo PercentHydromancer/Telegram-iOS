@@ -65,23 +65,33 @@ struct ProfileEditor:View {
                         TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(1...4)
                         Text(String(70 - (fields["bio"] ?? "").count)).foregroundColor(.secondary)
                     }
-                } footer:{ Text("Раздел «О себе» виден всем.") }
-                Section {
-                    HStack {MenuTitle("День рождения","Cake").fixedSize(horizontal:true,vertical:false);TextField("ГГГГ-ММ-ДД",text:bind("birthday")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
-                } footer:{Text("Дату видите только вы.")}
+                 } footer:{PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility"))}
+                BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
                 Section {
                     HStack {MenuTitle("Номер","Phone");Spacer();Text(person.number).foregroundStyle(.secondary)}
-                    HStack {MenuTitle("Имя пользователя","Link").fixedSize(horizontal:true,vertical:false);TextField("имя",text:bind("handle")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
+                    NavigationLink {
+                        Form {TextField("имя",text:bind("handle")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Имя пользователя")
+                    } label:{HStack {MenuTitle("Имя пользователя","Link").layoutPriority(1);Spacer();Text(fields["handle"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
                     Picker(selection:bind("accent")) {
                         Text("Синий").tag("blue")
                         Text("Зелёный").tag("green")
                         Text("Оранжевый").tag("orange")
                         Text("Фиолетовый").tag("purple")
                     } label:{MenuTitle("Персональные цвета","Brush")}
-                    HStack {MenuTitle("Канал","Channel");TextField("!имя",text:bind("channel")).multilineTextAlignment(.trailing)}
-                    HStack {MenuTitle("Автоматизация чатов","Chatbot").layoutPriority(1);TextField("@бот",text:bind("automation")).multilineTextAlignment(.trailing)}
+                    NavigationLink {
+                        Form {TextField("!имя",text:bind("channel")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Канал")
+                    } label:{HStack {MenuTitle("Канал","Channel").layoutPriority(1);Spacer();Text(fields["channel"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
+                    NavigationLink {
+                        Form {TextField("@бот",text:bind("automation")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Автоматизация чатов")
+                    } label:{HStack {MenuTitle("Автоматизация чатов","Chatbot").layoutPriority(1);Spacer();Text(fields["automation"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
                 } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Section {
+                    Picker("Время захода",selection:bind("onlineVisibility")) {
+                        Text("Все").tag("all")
+                        Text("Только я").tag("nobody")
+                    }
+                }
                 if !problem.isEmpty { Text(problem).foregroundColor(.red) }
             }
             .toolbar {
@@ -99,7 +109,7 @@ struct ProfileEditor:View {
             }
             .onAppear {
                 if fields.isEmpty {
-                    fields=["name":person.name ?? "","surname":person.surname ?? "","bio":person.bio ?? "","avatar":person.avatar ?? "","birthday":person.birthday ?? "","handle":person.handle ?? "","accent":person.accent ?? "blue","channel":person.channel ?? "","automation":person.automation ?? ""]
+                    fields=["birthdayVisibility":person.birthdayVisibility ?? "nobody","bioVisibility":person.bioVisibility ?? "all","onlineVisibility":person.onlineVisibility ?? "nobody","name":person.name ?? "","surname":person.surname ?? "","bio":person.bio ?? "","avatar":person.avatar ?? "","birthday":person.birthday ?? "","handle":person.handle ?? "","accent":person.accent ?? "blue","channel":person.channel ?? "","automation":person.automation ?? ""]
                 }
             }
             .task(id:photo) {
@@ -119,12 +129,13 @@ struct ProfileEditor:View {
 struct People:View {
     let user:String
     let peers:[String:DwelProfile]
+    let load:(String) async -> Void
     let recent:[String]
     let chat:(String)->AnyView
     @AppStorage("dwelBook") private var book=Data()
     @State private var query=""
     @State private var adding=false
-    @State private var alphabetical=true
+    @AppStorage("dwelAlphabetical") private var alphabetical=false
     @State private var address=""
     @State private var name=""
     var records:[String:[String:String]] { (try? JSONDecoder().decode([String:[String:String]].self,from:book)) ?? [:] }
@@ -133,18 +144,22 @@ struct People:View {
         let all=Array(Set(recent+Array(saved.keys))).filter { $0 != user && $0.hasPrefix("+") }
         let sorted=all.sorted { a,b in
             if alphabetical { return (saved[a] ?? a).localizedCaseInsensitiveCompare(saved[b] ?? b) == .orderedAscending }
-            return (recent.firstIndex(of:a) ?? Int.max) < (recent.firstIndex(of:b) ?? Int.max)
+            let first=peers[a]?.lastSeen ?? 0, second=peers[b]?.lastSeen ?? 0
+            return first==second ? (saved[a] ?? a).localizedCaseInsensitiveCompare(saved[b] ?? b) == .orderedAscending : first>second
         }
         List {
             ShareLink(item:"Мой номер DwelGram "+user){Label("Пригласить",systemImage:"person.badge.plus")}
-            Section(alphabetical ? "По имени" : "По последней переписке") {
+            Section(alphabetical ? "По имени" : "Сортировка по времени захода") {
                 ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
                     NavigationLink {chat(n)} label:{
                         HStack(spacing:12) {
-                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar)
+                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar).task(id:n){await load(n)}
                             VStack(alignment:.leading) {
                                 Text(saved[n] ?? n).font(.headline)
-                                if saved[n] != nil { Text(n).font(.subheadline).foregroundStyle(.secondary) }
+                                if let seen=peers[n]?.lastSeen {
+                                    if Date().timeIntervalSince1970-Double(seen)<60 {Text("в сети").foregroundColor(.accentColor).font(.subheadline)}
+                                    else {Text("был(а) \(Date(timeIntervalSince1970:Double(seen)),style:.relative) назад").foregroundStyle(.secondary).font(.subheadline)}
+                                } else {Text(n).foregroundStyle(.secondary).font(.subheadline)}
                             }
                         }
                     }

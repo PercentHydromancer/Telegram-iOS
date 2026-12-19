@@ -4,6 +4,13 @@ import SwiftUI
 struct Calls:View {
     let user:String
     let letters:[Letter]
+    let peers:[String:DwelProfile]
+    let contacts:[String:String]
+    let accept:(Int) async throws -> Void
+    @AppStorage("dwelHiddenCalls") private var hidden=""
+    @State private var choosing=false
+    @State private var editing=false
+    @State private var search=""
     let invite:(String,String) async throws -> Void
     @Environment(\.openURL) private var openURL
     @State private var recipient=""
@@ -16,34 +23,77 @@ struct Calls:View {
         guard text.hasPrefix(base),UUID(uuidString:String(text.dropFirst(base.count))) != nil else{return nil}
         return URL(string:text)
     }
+    func missed(_ letter:Letter)->Bool {
+        letter.recipient==user && letter.joined==nil && Date().timeIntervalSince1970-Double(letter.sent)>60
+    }
+    func name(_ n:String)->String {contacts[n] ?? peers[n]?.display ?? n}
+    var numbers:[String] {
+        Set(Array(contacts.keys)+Array(peers.keys)+letters.map{$0.address(for:user)})
+            .filter{$0.hasPrefix("+") && $0 != user}
+            .sorted{name($0).localizedCaseInsensitiveCompare(name($1)) == .orderedAscending}
+    }
+    func key(_ l:Letter)->String {"|"+user+":"+l.body+"|"}
+    var history:[Letter] {
+        letters.filter{Self.room($0.body) != nil && !hidden.contains(key($0)) && (!incoming || missed($0))}
+    }
     var body:some View {
         List {
-            Button {show=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}}.disabled(sending)
+            Button {choosing=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}}.disabled(sending)
             if !problem.isEmpty {Text(problem).foregroundColor(.red)}
-            Section("Последние приглашения") {
-                ForEach(letters.filter{Self.room($0.body) != nil && (!incoming || $0.sender != user)}) { letter in
-                    if let url=Self.room(letter.body) {
-                        Link(destination:url) {
-                            HStack {
-                                Portrait(name:letter.address(for:user))
-                                VStack(alignment:.leading) {
-                                    Text(letter.address(for:user)).foregroundColor(.primary)
-                                    Text(letter.sender==user ? "Исходящий" : "Входящий").foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName:"phone.circle")
-                            }
+            Section {
+                ForEach(history) { letter in
+                    let n=letter.address(for:user)
+                    Button {
+                        guard let url=Self.room(letter.body) else{return}
+                        Task { @MainActor in
+                            do {
+                                if letter.recipient==user {try await accept(letter.id)}
+                                openURL(url)
+                            } catch {problem=error.localizedDescription}
                         }
-                    }
+                    } label:{
+                        HStack(spacing:10) {
+                            Image(systemName:letter.sender==user ? "phone.arrow.up.right.fill":"phone.arrow.down.left.fill").foregroundColor(.secondary).font(.caption)
+                            Portrait(name:name(n),avatar:peers[n]?.avatar,side:40)
+                            VStack(alignment:.leading) {
+                                Text(name(n)).font(.headline).foregroundColor(missed(letter) ? .red : .primary)
+                                Text(letter.sender==user ? "Исходящий" : missed(letter) ? "Пропущенный" : "Входящий").foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(Date(timeIntervalSince1970:Double(letter.sent)),style:.time).foregroundStyle(.secondary).font(.subheadline)
+                            Image(systemName:"phone.circle").font(.title2).foregroundColor(.accentColor)
+                        }
+                    }.buttonStyle(.plain)
+                }.onDelete { offsets in
+                    let rows=history
+                    for i in offsets {hidden += key(rows[i])}
                 }
+            } header:{Text("Недавние звонки")} footer:{
+                if incoming {Text("Здесь видны приглашения Jitsi, которые Вы не открыли за минуту.")}
+                if editing {Text("Запись скроется только на этом устройстве.")}
             }
         }.listStyle(.plain)
+        .environment(\.editMode,.constant(editing ? .active : .inactive))
+        .sheet(isPresented:$choosing,onDismiss:{if !recipient.isEmpty {show=true}}) {
+            NavigationStack {
+                List {
+                    Button("Ввести номер"){recipient="+";choosing=false}
+                    ForEach(numbers.filter{search.isEmpty || name($0).localizedCaseInsensitiveContains(search) || $0.contains(search)},id:\.self) {n in
+                        Button {recipient=n;choosing=false} label:{
+                            HStack {Portrait(name:name(n),avatar:peers[n]?.avatar);Text(name(n)).foregroundStyle(.primary)}
+                        }
+                    }
+                }.searchable(text:$search,prompt:"Поиск").navigationTitle("Новый звонок")
+                .toolbar {ToolbarItem(placement:.cancellationAction){Button("Отмена"){choosing=false}}}
+            }
+        }.onChange(of:choosing){if $0 {recipient="";search=""}}
         .toolbar {
-            ToolbarItem(placement:.navigationBarTrailing) {GlassControl(icon:"CallIcon",label:"Новый звонок"){show=true}}
+            ToolbarItem(placement:.navigationBarLeading){Button(editing ? "Готово":"Изм."){editing.toggle()}.foregroundStyle(.primary)}
+            ToolbarItem(placement:.navigationBarTrailing) {GlassControl(icon:"CallIcon",label:"Новый звонок"){choosing=true}}
             ToolbarItem(placement:.principal) {
                 Picker("Приглашения",selection:$incoming) {
                     Text("Все").tag(false)
-                    Text("Входящие").tag(true)
+                    Text("Пропущ.").tag(true)
                 }.pickerStyle(.segmented).frame(width:190)
             }
         }

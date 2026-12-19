@@ -21,13 +21,9 @@ with open("build-input-dwel.json","w") as out:
     json.dump(config,out)
 PY
 # Keep AVFoundation deprecations visible without failing the compatibility build.
-for module in DrawingUI AttachmentTextInputPanelNode ICloudResources MediaPlayer TextInputMenu ShareItems TelegramUI/Components/{Chat/ChatInputDictation,MediaEditor,TextFieldComponent,ChatMediaEditorScreen}; do
-    sed -i '' '/"-warnings-as-errors",/d' "submodules/$module/BUILD"
-done
-# Work around the Xcode 26 CopyPropagation crash in this single rich text table method.
-sed -i '' '/internal func replaceTable(with updated: TableBlock/i\
-    @_optimize(none)
-' submodules/TelegramUI/Components/RichTextEditor/Sources/RichTextEngineEditor/RichTextEngineEditorView+TableEdits.swift
+find submodules -name BUILD -type f -exec sed -i '' '/^[[:space:]]*"-warnings-as-errors",/d' {} +
+# Xcode 26 crashes optimizing the nested table editing closure.
+sed -i '' '/module_name = "RichTextEngineEditor",/,/copts = \[/s/copts = \[/copts = ["-Onone",/' submodules/TelegramUI/Components/RichTextEditor/BUILD
 # Unprovisioned archive for later signing. Do not embed a profile when signing is disabled.
 python3 - <<'PATCH'
 from pathlib import Path

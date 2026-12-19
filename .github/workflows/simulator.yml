@@ -61,7 +61,7 @@ jobs:
           xcrun simctl io "$id" screenshot thread.png
           sips -Z 1050 thread.png --out "$RUNNER_TEMP/thread.png"
           base64 -i "$RUNNER_TEMP/thread.png" -b 4000 | sed "s/^/SCREEN-thread-/"
-          for mode in contacts calls dialogs settings edit; do
+          for mode in contacts calls dialogs settings edit birthday; do
             xcrun simctl terminate "$id" org.dwelgram.mobile
             xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
             sleep 3
@@ -82,3 +82,4 @@ jobs:
             dialogs.png
             settings.png
             edit.png
+            birthday.png
