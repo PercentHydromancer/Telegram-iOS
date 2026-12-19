@@ -2243,6 +2243,9 @@ ios_application(
     families = ["iphone", "ipad"],
     minimum_os_version = "16.0",
     infoplists = [":DwelGramInfo", ":BuildNumberInfoPlist", ":VersionInfoPlist"],
+    app_icons = [":{}_icon".format(name) for name in composer_icon_folders],
+    alternate_icons = [":{}".format(name) for name in alternate_icon_folders],
+    strings = [":AppStringResources"],
     resources = [":LaunchScreen", "//DwelGram/Assets:MotionResources"],
     frameworks = [
         ":MtProtoKitFramework",

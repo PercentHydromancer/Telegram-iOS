@@ -25,21 +25,25 @@ jobs:
       - run: pip install -r DwelGram/requirements.txt && cd DwelGram && python -m unittest -v
   client:
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash DwelGram/ipa.sh
-        name: Compile device UI without distributing
+      - run: git fetch --depth=1 origin 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
       - uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
-          key: dwel-sim-26-${{ github.sha }}
-          restore-keys: dwel-sim-26-
+          key: dwel-device-26-${{ github.sha }}
+          restore-keys: dwel-device-26-
       - run: bash DwelGram/full-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DwelGram-full-unsigned
+          path: DwelGram-unsigned.ipa
+          if-no-files-found: error
       - uses: actions/cache/save@v4
         if: always() && !cancelled()
         with:
           path: ~/telegram-bazel-cache
-          key: dwel-sim-26-${{ github.sha }}
+          key: dwel-device-26-${{ github.sha }}

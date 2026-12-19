@@ -10,14 +10,8 @@ sw_vers
 if [[ $(sw_vers -productVersion | cut -d. -f1) -lt 26 ]]; then echo "SwiftTL requires macOS 26 with this SDK"; exit 1; fi
 df -h .
 echo "Preparing pinned dependencies"
-git submodule update --init --jobs 6 --depth 1 -- $(git ls-files -s | awk '$1=="160000" && $4!="third-party/tinyasr/tinyasr" {print $4}')
-asr=third-party/tinyasr/tinyasr
-if ! test -f "$asr/src/lib.rs"; then
-    git clone --no-checkout --filter=blob:none --depth 1 https://github.com/dkaraush/tinyasr.git "$asr"
-    git -C "$asr" sparse-checkout set src include
-    git -C "$asr" fetch --filter=blob:none --depth 1 origin "$(git rev-parse HEAD:$asr)"
-    git -C "$asr" checkout --detach FETCH_HEAD
-fi
+git submodule update --init --jobs 6 --depth 1 --recursive
+python3 DwelGram/check_sources.py
 python3 DwelGram/assets.py DwelGram/Assets
 python3 - <<'PY'
 import json
@@ -31,6 +25,17 @@ for module in ICloudResources MediaPlayer TextInputMenu ShareItems TelegramUI/Co
     sed -i '' '/"-warnings-as-errors",/d' "submodules/$module/BUILD"
 done
 echo "Compiling full //Telegram:DwelGram dependency graph"
+printf '\nbuild --features=disable_legacy_signing\nbuild --//Telegram:disableProvisioningProfiles\n' >> .bazelrc
 python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/telegram-bazel-cache" build \
   --configurationPath=build-input-dwel.json --xcodeManagedCodesigning \
-  --buildNumber="${GITHUB_RUN_NUMBER:-1}" --configuration=debug_sim_arm64 --continueOnError --target=//Telegram:DwelGram
+  --buildNumber="${GITHUB_RUN_NUMBER:-1}" --configuration=release_arm64 --continueOnError --target=//Telegram:DwelGram
+ipa=bazel-bin/Telegram/DwelGram.ipa
+unzip -tq "$ipa"
+unzip -Z1 "$ipa" > "$RUNNER_TEMP/package-files"
+for framework in TelegramUI TelegramCore Postbox; do
+    grep -E "/Frameworks/[^/]*$framework[^/]*\.framework/" "$RUNNER_TEMP/package-files" >/dev/null
+done
+unzip -p "$ipa" Payload/DwelGram.app/DwelGram > "$RUNNER_TEMP/dwel-binary"
+xcrun lipo "$RUNNER_TEMP/dwel-binary" -verify_arch arm64
+xcrun vtool -show-build "$RUNNER_TEMP/dwel-binary" | grep -E 'platform IOS$'
+cp "$ipa" DwelGram-unsigned.ipa
