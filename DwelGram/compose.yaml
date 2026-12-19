@@ -11,15 +11,9 @@ services:
   api:
     <<: *base
     environment:
-      BOT_TOKEN: ${BOT_TOKEN:?Missing bot token}
-      DWEL_ADMIN_ID: ${DWEL_ADMIN_ID:-}
-      DWEL_ADMIN_PREFIX: ${DWEL_ADMIN_PREFIX:-+7}
+      DWEL_NATIVE_ONLY: "1"
+      DWEL_ADMIN_NUMBER: ${DWEL_ADMIN_NUMBER:-}
       FORWARDED_ALLOW_IPS: "*"
-  bot:
-    <<: *base
-    command: ["python","bot.py"]
-    environment:
-      BOT_TOKEN: ${BOT_TOKEN:?Missing bot token}
   web:
     image: caddy:2-alpine
     restart: unless-stopped
