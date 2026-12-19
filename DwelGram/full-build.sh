@@ -25,6 +25,10 @@ find submodules -name BUILD -type f -exec sed -i '' '/^[[:space:]]*"-warnings-as
 # Xcode 26 crashes optimizing the nested table editing closure.
 sed -i '' '/module_name = "RichTextEngineEditor",/,/copts = \[/s/copts = \[/copts = ["-Onone",/' submodules/TelegramUI/Components/RichTextEditor/BUILD
 sed -i '' '/module_name = "ShareScreen",/,/copts = \[/s/copts = \[/copts = ["-Onone",/' submodules/TelegramUI/Components/ShareScreen/BUILD
+# Match the Swift canImport guard for SDKs before iOS 27.
+if [[ ! -d "$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/ScreenCaptureKit.framework" ]]; then
+    sed -i '' 's/"-Wl,-weak_framework,ScreenCaptureKit"//' submodules/TelegramCallsUI/BUILD
+fi
 # Unprovisioned archive for later signing. Do not embed a profile when signing is disabled.
 python3 - <<'PATCH'
 from pathlib import Path
