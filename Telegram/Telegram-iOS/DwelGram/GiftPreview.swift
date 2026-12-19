@@ -18,6 +18,8 @@ struct GiftPreview: View {
             switch mode {
             case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:nil)
             case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
+            case "-DwelSamplemini","-DwelSampleconfirm":
+                MiniBrowser(url:URL(string:"https://dwelgram-mobile-api.onrender.com/mini")!,bot:"@examplebot",api:data,reload:{})
             case "-DwelSamplebot":
                 ThreadScreen(user:"Я",address:"@examplebot",api:data,fetch:{_ in
                     [Letter(id:1,sent:1700000000,photo:nil,sender:"Я",recipient:"@examplebot",body:"/start"),

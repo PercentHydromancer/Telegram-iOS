@@ -130,6 +130,9 @@ def send(data: Letter, authorization: str = Header("")):
         if not data.body.strip() and not photo and not audio:
             raise HTTPException(422)
         address = data.number
+        command = address.startswith("@") and data.body.strip().split(maxsplit=1)[:1]==["/start"]
+        if command:
+            data.body=" ".join(data.body.strip().split(maxsplit=1))
         space = db.execute("SELECT reply,creator FROM spaces WHERE address=?", (address,)).fetchone()
         if space:
             if address.startswith("!") and sender != space[1]:
@@ -154,7 +157,7 @@ def send(data: Letter, authorization: str = Header("")):
                 db.execute(insert,(address,sender,"🤖 "+answer[0],int(time.time())))
         if photo:
             db.execute("INSERT INTO photos VALUES(?,?)",(message_id,photo))
-        if space and address.startswith("@") and data.body.strip().split(maxsplit=1)[:1]==["/start"]:
+        if space and command:
             text=space[0] or f"Привет! Это {address}. Ваш ID в DwelGram — {user_id(db,sender)}."
             db.execute(insert,(address,sender,text,int(time.time())))
     return {"ok":True}
@@ -547,6 +550,7 @@ def edit_profile(data: EditProfile, authorization: str = Header("")):
 
 
 class Upgrade(BaseModel):
+    serial: int | None = Field(default=None,gt=0)
     gift: str = Field(min_length=1,max_length=40)
 
 
@@ -554,8 +558,11 @@ class Upgrade(BaseModel):
 def upgrade(data: Upgrade, authorization: str = Header("")):
     with closing(bot.connect()) as db, db:
         user = identity(db,authorization)
-        item = db.execute("SELECT id FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
-        if not item or not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],secrets.choice(["Янтарь","Лазурь","Аметист","Изумруд"]))).rowcount:
+        item = db.execute("""SELECT id FROM awards WHERE account=? AND gift=? AND id=COALESCE(?,id)
+            AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) ORDER BY id LIMIT 1""",(user,data.gift,data.serial)).fetchone()
+        if not item or not db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=?",(item[0],user)).rowcount:
+            raise HTTPException(409)
+        if not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],secrets.choice(["Янтарь","Лазурь","Аметист","Изумруд"]))).rowcount:
             raise HTTPException(409)
         return {"serial":item[0]}
 
@@ -770,8 +777,8 @@ def call_history(authorization:str=Header("")):
         db.row_factory=sqlite3.Row
         return [dict(row) for row in db.execute("""SELECT id,sender,recipient,body,sent,joined FROM messages
             LEFT JOIN accepted_calls ON message=id WHERE (sender=? OR recipient=?)
-            AND substr(sender,1,1)='+' AND substr(recipient,1,1)='+' AND body LIKE 'https://meet.jit.si/DwelGram-%'
-            ORDER BY id DESC LIMIT 200""",(user,user))]
+            AND substr(sender,1,1)='+' AND substr(recipient,1,1)='+' AND body LIKE ?
+            ORDER BY id DESC LIMIT 200""",(user,user,"https://meet.jit.si/DwelGram-%"))]
 
 
 class Join(BaseModel):
@@ -782,7 +789,7 @@ class Join(BaseModel):
 def accept_invitation(data:Join,authorization:str=Header("")):
     with closing(bot.connect()) as db,db:
         user=identity(db,authorization)
-        if not db.execute("SELECT 1 FROM messages WHERE id=? AND recipient=? AND body LIKE 'https://meet.jit.si/DwelGram-%'",(data.id,user)).fetchone():
+        if not db.execute("SELECT 1 FROM messages WHERE id=? AND recipient=? AND body LIKE ?",(data.id,user,"https://meet.jit.si/DwelGram-%")).fetchone():
             raise HTTPException(404)
         db.execute("INSERT OR IGNORE INTO accepted_calls VALUES(?,?)",(data.id,int(time.time())))
         return {"ok":True}
@@ -882,16 +889,37 @@ def mini_app(data:BotName,authorization:str=Header("")):
     with closing(bot.connect()) as db:
         user=identity(db,authorization)
         address="@"+data.username.lower()
-        row=db.execute("SELECT url FROM miniapps WHERE address=? AND EXISTS(SELECT 1 FROM messages WHERE sender=? AND recipient=? AND (body=? OR body LIKE ?))",(address,user,address,"/start","/start %")).fetchone()
+        row=db.execute("SELECT url FROM miniapps WHERE address=? AND EXISTS(SELECT 1 FROM messages WHERE sender=? AND recipient=? AND (body=? OR substr(body,1,7)=?))",(address,user,address,"/start","/start ")).fetchone()
         return {"url":row[0] if row else ""}
 
 
 @app.get("/mini",response_class=HTMLResponse)
 def example_app():
-    return """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Выбор подарка</title><style>body{font:18px system-ui;text-align:center;background:#eff1f7;padding:15vh 16px}article{padding:24px;background:white;border-radius:28px}div{font-size:72px}button{background:#087fff;color:white;border:0;padding:16px;border-radius:26px;font:inherit}</style>
-    <article>DwelGram<div id="gift">🎁</div><h2>Идея для подарка</h2><p id="note">Подберите знак внимания для друга.</p><button onclick="pick()">Предложить подарок</button></article>
-    <script>let i=0;function pick(){let items=[['🌹','За тёплые слова'],['🚀','В честь нового проекта'],['🏆','За победу'],['🎂','На день рождения'],['🧸','Чтобы обнять на расстоянии']];let t=items[i++%items.length];document.getElementById('gift').textContent=t[0];document.getElementById('note').textContent=t[1]}</script></html>"""
+    return """<!doctype html><html lang="ru"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>Выбор подарка</title>
+    <style>
+    :root{color-scheme:light dark;--base:#efeff4;--card:white;--blue:#007aff;--ink:#131316}
+    @media(prefers-color-scheme:dark){:root{--base:#000;--card:#1c1c1e;--blue:#0a84ff;--ink:white}}
+    body{font:17px -apple-system,system-ui,sans-serif;text-align:center;background:var(--base);color:var(--ink);margin:0;padding:8vh 16px}
+    article{max-width:420px;margin:auto;padding:28px 20px 20px;background:var(--card);border-radius:28px}
+    small{color:var(--blue);font-weight:600}h1{font-size:26px;margin:12px 0 0}
+    #gift{font-size:86px;margin:22px auto 0}#note{margin:8px 0 24px}
+    button{border:0;border-radius:26px;width:100%;padding:14px 8px;font:inherit;font-weight:600;margin-top:8px;color:var(--blue);background:#0787ff19}
+    #share{background:var(--blue);color:white}button:active{opacity:.7}
+    </style></head>
+    <body><article><small>DwelGram</small><h1>Идея для подарка</h1>
+    <div aria-live="polite"><div id="gift">🎁</div><p id="note">Знак внимания для друга</p></div>
+    <button id="next">Другой подарок</button><button id="share" hidden>Предложить в чате</button></article>
+    <script>
+    const items=[['🌹','За тёплые слова'],['🚀','В честь нового проекта'],['🏆','За победу'],['🎂','На день рождения'],['🧸','Чтобы обнять на расстоянии']];
+    const gift=document.getElementById('gift'),note=document.getElementById('note'),share=document.getElementById('share');
+    let i=0;
+    document.getElementById('next').onclick=()=>{[gift.textContent,note.textContent]=items[i++%items.length]};
+    if(window.DwelGram?.WebApp?.sendData){
+      share.hidden=false;
+      share.onclick=()=>window.DwelGram.WebApp.sendData(gift.textContent+' '+note.textContent);
+    }
+    </script></body></html>"""
 
 
 def gift_code(db,serial):

@@ -25,6 +25,19 @@ final class IncomingGift:ObservableObject {
     }
 }
 
+@available(iOS 16.0,*)
+struct CornerRibbon:View {
+    let text:String
+    let color:Color
+    var body:some View {
+        Color.clear.overlay(alignment:.topTrailing) {
+            Text(text).font(.system(size:10,weight:.semibold)).foregroundColor(.white)
+                .lineLimit(1).minimumScaleFactor(0.62).frame(width:48,height:16).padding(.horizontal,18)
+                .background(color).rotationEffect(.degrees(45)).offset(x:22,y:12)
+        }.clipped().allowsHitTesting(false)
+    }
+}
+
 struct StoreGift:Identifiable {
     let name,glyph:String
     let price:Int
@@ -86,7 +99,8 @@ struct GiftArtwork:View {
                 }
             }.foregroundColor(.white)
             if !large {
-                VStack {HStack {Spacer();Text("#"+String(sale.serial)).font(.caption2.bold()).foregroundColor(.white).padding(5).background(.black.opacity(0.25),in:Capsule())};Spacer()}.padding(4)
+                CornerRibbon(text:"#"+String(sale.serial),color:sale.color.opacity(0.96))
+
             }
         }.frame(height:large ? 235:143).clipped()
     }
@@ -101,6 +115,7 @@ struct GiftDetail:View {
     @State private var sale:Sale?
     @State private var busy=false
     @State private var notice=""
+    @State private var upgrading=false
     @State private var buying=false
     @State private var bidding=false
     @State private var amount=""
@@ -157,7 +172,13 @@ struct GiftDetail:View {
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.horizontal)
                 if !gift.mine {Button("Предложить свою цену"){bidding=true}}
             } else if gift.mine && gift.variant != "Обычный" {
-                SellEdition(serial:gift.serial,api:api)
+                SellEdition(serial:gift.serial,api:api,onListed:{await load()})
+            } else if gift.mine {
+                Button("Улучшить бесплатно"){upgrading=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .alert("Улучшить подарок #"+gift.displayID+"?",isPresented:$upgrading){
+                        Button("Улучшить"){act("gifts/upgrade",["serial":String(gift.serial),"gift":gift.name],"Подарок улучшен")}
+                        Button("Отмена",role:.cancel){}
+                    } message:{Text("Номер сохранится. Подарок получит случайный фон и станет коллекционным.")}
             }
         }
         .alert("Подтвердите действие",isPresented:$buying){

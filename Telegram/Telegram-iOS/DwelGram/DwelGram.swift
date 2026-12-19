@@ -24,7 +24,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot"].contains($0)}) {
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
             window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {

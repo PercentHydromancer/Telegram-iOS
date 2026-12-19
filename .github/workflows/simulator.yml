@@ -39,6 +39,7 @@ jobs:
           xcrun simctl boot "$id"
           sed -e 's/--sdk iphoneos/--sdk iphonesimulator/g' -e 's/^target=arm64-apple-ios16.0$/target=arm64-apple-ios16.0-simulator/' -e 's/"iPhoneOS"/"iPhoneSimulator"/' -e '/^dest=/,$d' DwelGram/ipa.sh > "$RUNNER_TEMP/sim.sh"
           source "$RUNNER_TEMP/sim.sh"
+          python3 -c 'import ast; f=next(n for n in ast.parse(open("DwelGram/server.py").read()).body if getattr(n,"name","")=="example_app"); print(ast.literal_eval(f.body[0].value))' > "$app/MiniTest.html"
           codesign --force --sign - "$app"
           xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" "$app"
@@ -70,7 +71,7 @@ jobs:
           xcrun simctl io "$id" screenshot stickers.png
           sips -Z 1050 stickers.png --out "$RUNNER_TEMP/stickers.png"
           base64 -i "$RUNNER_TEMP/stickers.png" -b 4000 | sed "s/^/SCREEN-stickers-/"
-          for mode in contacts calls dialogs settings edit birthday profile status market options shop gift bot; do
+          for mode in contacts calls dialogs settings edit birthday profile status market options shop gift bot mini confirm; do
             xcrun simctl terminate "$id" org.dwelgram.mobile
             xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
             sleep 3
@@ -100,3 +101,5 @@ jobs:
             gift.png
             shop.png
             bot.png
+            mini.png
+            confirm.png

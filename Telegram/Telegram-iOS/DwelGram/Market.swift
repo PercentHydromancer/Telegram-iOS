@@ -61,7 +61,7 @@ struct Market:View {
     @State private var selected:GiftRoute?
     @State private var issue=""
     @State private var search=""
-    @State private var model=""
+    @State var model=""
     @State private var background=""
     @State private var pattern=""
     @State private var ascending=true
@@ -129,10 +129,11 @@ struct Market:View {
             ForEach(StoreGift.all) {gift in
                 Button {model=model==gift.name ? "" : gift.name} label:{
                     VStack(spacing:5) {
-                        Text(gift.glyph).font(.system(size:44))
+                        Text(gift.glyph).font(.system(size:54))
                         Text(gift.name).font(.caption).lineLimit(1)
                         Text(String(rows.filter{$0.name==gift.name}.count)).font(.caption.bold()).foregroundStyle(.secondary)
-                    }.frame(maxWidth:.infinity,minHeight:116).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                    }.frame(maxWidth:.infinity,minHeight:140).background(Color(uiColor:.secondarySystemGroupedBackground))
+                    .overlay(CornerRibbon(text:"Маркет",color:Color(dgRGB:0x50c144))).clipShape(RoundedRectangle(cornerRadius:16))
                     .overlay(RoundedRectangle(cornerRadius:16).stroke(model==gift.name ? Color.accentColor:Color.clear,lineWidth:2))
                 }.buttonStyle(.plain)
             }
@@ -159,6 +160,7 @@ struct Market:View {
 struct SellEdition:View {
     let serial:Int
     let api:DwelAPI
+    var onListed:(() async->Void)?=nil
     @State private var price=""
     @State private var show=false
     @State private var result=""
@@ -171,6 +173,7 @@ struct SellEdition:View {
                         do {
                             _ = try await api("market/list",["serial":String(serial),"price":price])
                             result="Выставлено за "+price+" ⭐"
+                            await onListed?()
                         } catch {result=error.localizedDescription}
                     }
                 }.disabled(!(1...1000000).contains(Int(price) ?? 0))

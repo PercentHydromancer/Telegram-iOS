@@ -1,5 +1,5 @@
 import SwiftUI
-import SafariServices
+
 
 @available(iOS 16.0,*)
 struct MiniSettings:View {
@@ -36,18 +36,13 @@ struct MiniSettings:View {
     }
 }
 
-private struct MiniBrowser:UIViewControllerRepresentable {
-    let url:URL
-    func makeUIViewController(context:Context)->SFSafariViewController {SFSafariViewController(url:url)}
-    func updateUIViewController(_ view:SFSafariViewController,context:Context){}
-}
-
 @available(iOS 16.0,*)
 struct BotActions:View {
     let address:String
     let api:DwelAPI
     let started:Bool
     let start:()->Void
+    let reload:() async->Void
     @State private var link:URL?
     @State private var confirm=false
     @State private var show=false
@@ -75,6 +70,6 @@ struct BotActions:View {
             Button("Открыть"){show=true}
             Button("Отмена",role:.cancel){}
         } message:{Text("Страницей управляет автор бота. Не вводите пароль или ключи DwelGram.")}
-        .sheet(isPresented:$show){if let link {MiniBrowser(url:link).ignoresSafeArea()}}
+        .sheet(isPresented:$show){if let link {MiniBrowser(url:link,bot:address,api:api,reload:reload)}}
     }
 }

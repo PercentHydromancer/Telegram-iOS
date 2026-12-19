@@ -46,6 +46,8 @@ struct GiftShop:View {
     let api:DwelAPI
     let number,name:String
     let avatar:String?
+    @State private var collectibles=false
+    @State private var listings:[Sale]?
     @State private var selected:StoreGift?
     @State private var balance:Int?
     @State private var receipt=""
@@ -55,7 +57,10 @@ struct GiftShop:View {
     @State private var retry:String?
     @State private var route:GiftRoute?
     func refresh() async {
-        do {balance=try JSONDecoder().decode(DwelProfile.self,from:try await api("profile",nil)).stars}
+        do {
+            balance=try JSONDecoder().decode(DwelProfile.self,from:try await api("profile",nil)).stars
+            listings=try JSONDecoder().decode([Sale].self,from:try await api("market",nil))
+        }
         catch {issue=error.localizedDescription}
     }
     func buy(_ gift:StoreGift) {
@@ -86,20 +91,44 @@ struct GiftShop:View {
             }.frame(maxWidth:.infinity,minHeight:144).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:20))
         }.buttonStyle(.plain).accessibilityLabel(gift.name+" за "+String(gift.price)+" звёзд")
     }
+    private func collection(_ gift:StoreGift)->some View {
+        let minimum=listings?.filter{$0.name==gift.name}.map{$0.price}.min()
+        return NavigationLink {Market(api:api,recipient:number,model:gift.name)} label:{
+            VStack(spacing:10) {
+                Text(gift.glyph).font(.system(size:59))
+                HStack(spacing:3) {
+                    if minimum != nil {bundledArt("DGOriginalStarMedium").resizable().frame(width:17,height:17)}
+                    Text(minimum.map{String($0)+"+"} ?? (listings==nil ? "…" : "0 в продаже")).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                }.foregroundColor(.orange).padding(.horizontal,8).padding(.vertical,6).background(Color.orange.opacity(0.13),in:Capsule())
+            }.frame(maxWidth:.infinity,minHeight:144)
+             .background(Color(uiColor:.secondarySystemGroupedBackground))
+             .overlay(CornerRibbon(text:"Маркет",color:Color(dgRGB:0x50c144)))
+             .clipShape(RoundedRectangle(cornerRadius:20))
+        }.buttonStyle(.plain)
+    }
+    private var header:some View {
+        VStack(spacing:12) {
+            Portrait(name:name,avatar:avatar,side:100,identity:number)
+            Text("Купить подарок").font(.title.bold())
+            Text(name+" · "+displayPhone(number)).foregroundStyle(.secondary)
+            Text("Подарок появится в чате и профиле. Его можно улучшить до коллекционного.").font(.subheadline).multilineTextAlignment(.center)
+            Picker("Подарки",selection:$collectibles) {
+                Text("Все").tag(false)
+                Text("Коллекционные").tag(true)
+            }.pickerStyle(.segmented).frame(maxWidth:296)
+        }
+    }
     var body:some View {
         ScrollView {
             VStack(spacing:15) {
-                Portrait(name:name,avatar:avatar,side:100,identity:number)
-                Text("Купить подарок").font(.title.bold())
-                Text(name+" · "+displayPhone(number)).foregroundStyle(.secondary)
-                Text("Подарок появится в чате и профиле. Его можно улучшить до коллекционного.").font(.subheadline).multilineTextAlignment(.center)
-                NavigationLink {Market(api:api,recipient:number)} label:{Label("Коллекционные",systemImage:"sparkles")}.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                header
                 if working {ProgressView()}
                 if let result {
                     Button("Открыть подарок #"+String(result.serial)){route=GiftRoute(code:result.code)}
                 }
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
-                    ForEach(StoreGift.all){gift in tile(gift)}
+                    if !collectibles {ForEach(StoreGift.all){gift in tile(gift)}}
+                    ForEach(StoreGift.all){gift in collection(gift)}
                 }
             }.padding()
         }.background(Color(uiColor:.systemGroupedBackground))

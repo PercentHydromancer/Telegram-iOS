@@ -428,3 +428,33 @@ class DwelTest(unittest.TestCase):
         self.assertTrue(post("gifts/info",a,ref=item["code"]).json()["mine"])
         self.assertEqual(get("market/offers",a),[])
         self.assertIn("#"+str(serial),get("messages",a)[-1]["body"])
+
+    def test_start_payload_and_mini_example(self):
+        a,b=self.auth(10),self.auth(11)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        name="minitestbot"
+        key={"Authorization":"Bearer "+post("botfather/create",a,username=name,name="Test").json()["token"]}
+        url="https://dwelgram-mobile-api.onrender.com/mini"
+        self.assertEqual(post("botfather/settings",a,username=name,url=url,welcome="").status_code,200)
+        for text in ["/starttest","/START wrong","не /start"]:
+            post("messages",b,number="@"+name,body=text)
+            self.assertEqual(post("bots/app",b,username=name).json()["url"],"")
+        post("messages",b,number="@"+name,body="  /start\n gift123  ")
+        self.assertEqual(post("bots/app",b,username=name).json()["url"],url)
+        self.assertIn(str(self.client.get("/profile",headers=b).json()["uid"]),self.client.get("/messages",headers=b).json()[-1]["body"])
+        self.assertIn('window.DwelGram.WebApp.sendData',self.client.get("/mini").text)
+        text="Мини-приложение · 🎂 На день рождения"
+        post("messages",b,number="@"+name,body=text)
+        events=self.client.get("/bot/v1/getUpdates",headers=key).json()["result"]
+        self.assertEqual([x["message"]["text"] for x in events][-2:],["/start gift123",text])
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_upgrade_exact_serial(self):
+        a,b=self.auth(10),self.auth(11)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        post("admin/award",a,number=self.number(10),stars=100)
+        one,two=[post("gifts/buy",a,number=self.number(11),gift="Мишка",receipt=d*36).json() for d in "12"]
+        for owner,result in [(a,409),(b,200),(b,409)]:
+            self.assertEqual(post("gifts/upgrade",owner,gift="Мишка",serial=two["serial"]).status_code,result)
+        self.assertEqual(post("gifts/info",b,ref=one["code"]).json()["variant"],"Обычный")
+        self.assertNotEqual(post("gifts/info",b,ref=two["code"]).json()["variant"],"Обычный")

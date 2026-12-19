@@ -220,7 +220,7 @@ struct ThreadScreen: View {
 
             }
             if address.hasPrefix("@") {
-                BotActions(address:address,api:api,started:messages.contains{$0.sender==user && $0.body.hasPrefix("/start")},start:{publish("/start")}).disabled(sending)
+                BotActions(address:address,api:api,started:messages.contains{$0.sender==user && $0.body.hasPrefix("/start")},start:{publish("/start")},reload:{await load()}).disabled(sending)
             }
             if let reply {
                 HStack {
