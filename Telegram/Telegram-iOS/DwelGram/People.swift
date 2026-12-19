@@ -151,7 +151,7 @@ struct People:View {
                     }
                 }
             }
-        }.listStyle(.plain).searchable(text:$query,prompt:"Поиск")
+        }.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")
         .toolbar {
             ToolbarItem(placement:.navigationBarLeading){Button {alphabetical.toggle()} label:{Image(systemName:"line.3.horizontal.decrease")}}
             ToolbarItem(placement:.navigationBarTrailing){Button {adding=true} label:{Image(systemName:"plus")}}

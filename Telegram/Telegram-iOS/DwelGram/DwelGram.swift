@@ -412,23 +412,29 @@ struct Messenger: View {
     }
 
     private var home:some View {
-        TabView(selection:$tab) {
-            People(user:number,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
-                .tabItem{Label("Контакты",systemImage:"person.crop.circle.fill")}.tag(2)
-            Calls(user:number,letters:invitations) { target,link in
-                _ = try await request("messages",["number":target,"body":link])
-                try await refresh()
-                try await readInvites()
-            }.tabItem{Label("Звонки",systemImage:"phone.fill")}.tag(3)
-            dialogs.tabItem { Label("Чаты",systemImage:"bubble.left.and.bubble.right.fill") }.tag(0)
-            settings.tabItem { Label("Настройки",systemImage:"gearshape.fill") }.tag(1)
+        Group {
+            switch tab {
+            case 2:
+                People(user:number,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
+            case 3:
+                Calls(user:number,letters:invitations) { target,link in
+                    _ = try await request("messages",["number":target,"body":link])
+                    try await refresh()
+                    try await readInvites()
+                }
+            case 1: settings
+            default: dialogs
+            }
+        }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            TabStrip(selected:$tab,person:me)
         }
         .task(id:tab) {
             #if targetEnvironment(simulator)
             if token=="simulator-preview" { return }
             #endif
             do {
-                if tab==1 {try await readMe()}
+                if tab==1 || me==nil {try await readMe()}
                 if tab==3 {try await readInvites()}
             } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
         }
@@ -489,7 +495,7 @@ struct Messenger: View {
             }
         }
         .listStyle(.plain)
-        .searchable(text:$search,prompt:"Поиск по чатам")
+        .searchable(text:$search,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск по чатам")
         .refreshable { do { try await refresh() } catch { self.error = error.localizedDescription } }
     }
 
