@@ -56,6 +56,14 @@ jobs:
           xcrun simctl io "$id" screenshot thread.png
           sips -Z 1050 thread.png --out "$RUNNER_TEMP/thread.png"
           base64 -i "$RUNNER_TEMP/thread.png" -b 4000 | sed "s/^/SCREEN-thread-/"
+          for mode in contacts calls dialogs settings edit; do
+            xcrun simctl terminate "$id" org.dwelgram.mobile
+            xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
+            sleep 3
+            xcrun simctl io "$id" screenshot "$mode.png"
+            sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
+            base64 -i "$RUNNER_TEMP/$mode.png" -b 4000 | sed "s/^/SCREEN-$mode-/"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: DwelGram-screens
@@ -64,3 +72,8 @@ jobs:
             dark.png
             phone.png
             thread.png
+            contacts.png
+            calls.png
+            dialogs.png
+            settings.png
+            edit.png

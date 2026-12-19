@@ -20,7 +20,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
                 ThreadScreen(user:"Я",address:"Аня",fetch:{ _ in
                     ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!"].enumerated().map { index, text in
-                        Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text)
+                        Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
                 },photoData:{ _ in Data() },post:{ _,_ in },showProfile:{})
             })
@@ -417,6 +417,9 @@ struct Messenger: View {
             settings.tabItem { Label("Настройки",systemImage:"gearshape.fill") }.tag(1)
         }
         .task(id:tab) {
+            #if targetEnvironment(simulator)
+            if token=="simulator-preview" { return }
+            #endif
             do {
                 if tab==1 {try await readMe()}
                 if tab==3 {try await readInvites()}
@@ -527,6 +530,19 @@ struct Messenger: View {
             .onAppear {
                 guard !restored else { return }
                 restored = true
+                #if targetEnvironment(simulator)
+                if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
+                    tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSamplesettings":1,"-DwelSampleedit":1][mode] ?? 0
+                    number="+88800000001"
+                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город")
+                    letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
+                        Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text)
+                    }
+                    token="simulator-preview"
+                    editor=mode=="-DwelSampleedit"
+                    return
+                }
+                #endif
                 if let saved = DeviceSession.restore(), saved.server == server {
                     number = saved.number
                     token = saved.token
@@ -535,6 +551,9 @@ struct Messenger: View {
             }
             .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
             .task(id: automatic && !token.isEmpty) {
+                #if targetEnvironment(simulator)
+                if token=="simulator-preview" {return}
+                #endif
                 while automatic && !token.isEmpty && !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { break }
                     if !busy && profile == nil {
