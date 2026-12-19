@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r DwelGram/requirements.txt && cd DwelGram && python -m unittest -v
   client:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4

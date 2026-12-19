@@ -6,7 +6,10 @@ if [[ -d "/Applications/Xcode_$version.app" ]]; then
 fi
 if [[ -z "${DEVELOPER_DIR:-}" ]] && [[ -d /Applications/Xcode_26.3.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer; fi
 xcodebuild -version
+sw_vers
+if [[ $(sw_vers -productVersion | cut -d. -f1) -lt 26 ]]; then echo "SwiftTL requires macOS 26 with this SDK"; exit 1; fi
 df -h .
+echo "Preparing pinned dependencies"
 git submodule update --init --jobs 6 --depth 1 -- $(git ls-files -s | awk '$1=="160000" && $4!="third-party/tinyasr/tinyasr" {print $4}')
 asr=third-party/tinyasr/tinyasr
 if ! test -f "$asr/src/lib.rs"; then
@@ -23,6 +26,7 @@ config.update(bundle_id="org.dwelgram",api_id="0",api_hash="0"*32,team_id="00000
 with open("build-input-dwel.json","w") as out:
     json.dump(config,out)
 PY
+echo "Compiling full //Telegram:DwelGram dependency graph"
 python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/telegram-bazel-cache" build \
   --configurationPath=build-input-dwel.json --xcodeManagedCodesigning \
   --buildNumber="${GITHUB_RUN_NUMBER:-1}" --configuration=debug_sim_arm64 --continueOnError --target=//Telegram:DwelGram
