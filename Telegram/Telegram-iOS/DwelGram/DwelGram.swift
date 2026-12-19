@@ -15,6 +15,17 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = UIHostingController(rootView: Messenger())
         self.window = window
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
+            window.rootViewController = UIHostingController(rootView: NavigationStack {
+                ThreadScreen(user:"Я",address:"Аня",fetch:{ _ in
+                    ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!"].enumerated().map { index, text in
+                        Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text)
+                    }
+                },photoData:{ _ in Data() },post:{ _,_ in },showProfile:{})
+            })
+        }
+        #endif
         window.makeKeyAndVisible()
         return true
     }
@@ -252,6 +263,7 @@ struct Messenger: View {
     func reset() {
         DeviceSession.clear()
         profile = nil
+        tab = 0; composing = false; archive = false
         stats = nil
         token = ""; letters = []; search = ""; peer = ""; number = ""
         password = ""; confirmPassword = ""; issued = false; registering = false; error = ""
@@ -291,6 +303,101 @@ struct Messenger: View {
             || $0.body.localizedCaseInsensitiveContains(search) }
     }
 
+    @State private var tab = 0
+    @State private var composing = false
+    @State private var archive = false
+    @AppStorage("dwelPinned") private var pins = Data()
+    @AppStorage("dwelArchive") private var archived = Data()
+
+    private func addresses(_ data: Data) -> Set<String> {
+        (try? JSONDecoder().decode([String:Set<String>].self,from:data))?[number] ?? []
+    }
+
+    private func toggle(_ address: String, _ store: Binding<Data>) {
+        var map = (try? JSONDecoder().decode([String:Set<String>].self,from:store.wrappedValue)) ?? [:]
+        var values = map[number] ?? []
+        if !values.insert(address).inserted { values.remove(address) }
+        map[number] = values
+        if let updated = try? JSONEncoder().encode(map) { store.wrappedValue = updated }
+    }
+
+    private var settings: some View {
+        List {
+                    Section(number) {
+                        Button { UIPasteboard.general.string = number } label: {
+                            Label("Скопировать мой номер", systemImage: "doc.on.doc")
+                        }
+                        Button { openProfile() } label: {
+                            Label("Мой профиль", systemImage: "person.crop.circle")
+                        }
+                        NavigationLink("Оформление и чаты") {
+                            Form {
+                                Picker("Оформление", selection: $theme) {
+                                    Text("Системное").tag(0)
+                                    Text("Светлое").tag(1)
+                                    Text("Тёмное").tag(2)
+                                }
+                                Text("Размер текста").font(.system(size: fontSize))
+                                Slider(value: $fontSize, in: 14...28, step: 1)
+                                Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
+                                ChatPreferences()
+                                NavigationLink("Анимации") { MotionGallery() }
+                            }.navigationTitle("Настройки")
+                        }
+                        Button("Обновить сообщения") { run { try await refresh() } }
+                        Button("Выйти", role: .destructive) {
+                            run { _ = try await request("logout", [:]); reset() }
+                        }
+                    }
+        }
+    }
+
+    private var dialogs: some View {
+        let pinned = addresses(pins)
+        let hidden = addresses(archived)
+        let filtered = matching.filter { hidden.contains($0.address(for:number)) == archive }
+        let sorted = filtered.filter { pinned.contains($0.address(for:number)) } + filtered.filter { !pinned.contains($0.address(for:number)) }
+        return List {
+            if !hidden.isEmpty || archive {
+                Button { archive.toggle() } label: {
+                    Label(archive ? "Все чаты" : "Архив",systemImage:archive ? "arrow.left" : "archivebox.fill")
+                }
+            }
+            if composing {
+                TextField("Номер, #чат, !канал или @бот", text: $peer)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                if !peer.isEmpty { NavigationLink("Открыть") { thread(peer) } }
+            }
+            if sorted.isEmpty && !composing {
+                VStack(spacing: 14) {
+                    DwelMotion(name: "IntroPhone").frame(width: 92,height: 92)
+                    Text(search.isEmpty ? (archive ? "Архив пуст" : "Пока нет сообщений") : "Ничего не найдено").font(.headline)
+                    Button("Начать переписку") { composing = true }
+                }.frame(maxWidth:.infinity).padding(.vertical,64).listRowSeparator(.hidden)
+            }
+            ForEach(sorted) { item in
+                let address = item.address(for:number)
+                NavigationLink { thread(address) } label: {
+                    DialogLine(item:item,user:number)
+                    if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
+                }
+                .swipeActions(edge:.leading) {
+                    Button { toggle(address,$pins) } label: {
+                        Label(pinned.contains(address) ? "Открепить" : "Закрепить",systemImage:"pin")
+                    }.tint(.orange)
+                }
+                .swipeActions {
+                    Button { toggle(address,$archived) } label: {
+                        Label(archive ? "Вернуть" : "В архив",systemImage:"archivebox")
+                    }.tint(.blue)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .searchable(text:$search,prompt:"Поиск по чатам")
+        .refreshable { do { try await refresh() } catch { self.error = error.localizedDescription } }
+    }
+
     private var signInForm: some View {
         AuthorizationFlow(registering: $registering, prefix: $prefix, number: $number,
                           password: $password, confirmation: $confirmPassword, error: $error, lookup: { value in
@@ -328,49 +435,10 @@ struct Messenger: View {
                 if token.isEmpty {
                     signInForm
                 } else {
-                    List {
-                    Section(number) {
-                        Button { UIPasteboard.general.string = number } label: {
-                            Label("Скопировать мой номер", systemImage: "doc.on.doc")
-                        }
-                        Button { openProfile() } label: {
-                            Label("Мой профиль", systemImage: "person.crop.circle")
-                        }
-                        NavigationLink("Настройки") {
-                            Form {
-                                Picker("Оформление", selection: $theme) {
-                                    Text("Системное").tag(0)
-                                    Text("Светлое").tag(1)
-                                    Text("Тёмное").tag(2)
-                                }
-                                Text("Размер текста").font(.system(size: fontSize))
-                                Slider(value: $fontSize, in: 14...28, step: 1)
-                                Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
-                                ChatPreferences()
-                                NavigationLink("Анимации") { MotionGallery() }
-                            }.navigationTitle("Настройки")
-                        }
-                        Button("Обновить сообщения") { run { try await refresh() } }
-                        Button("Выйти", role: .destructive) {
-                            run { _ = try await request("logout", [:]); reset() }
-                        }
+                    TabView(selection: $tab) {
+                        dialogs.tabItem { Label("Чаты",systemImage:"bubble.left.and.bubble.right.fill") }.tag(0)
+                        settings.tabItem { Label("Настройки",systemImage:"gearshape.fill") }.tag(1)
                     }
-                    Section("Новый диалог") {
-                        TextField("Номер, #чат, !канал или @бот", text: $peer)
-                            .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        if !peer.isEmpty {
-                            NavigationLink("Открыть") { thread(peer) }
-                        }
-                    }
-                    Section("Чаты") {
-                        TextField("Поиск по чатам", text: $search)
-                        ForEach(matching) { item in
-                            NavigationLink { thread(item.address(for: number)) } label: {
-                                DialogLine(item: item, user: number)
-                            }
-                        }
-                    }
-                }
                 }
             }
             .disabled(busy)
@@ -396,7 +464,13 @@ struct Messenger: View {
                     }
                 }
             }
-            .navigationTitle(token.isEmpty ? "" : "DwelGram")
+            .navigationTitle(token.isEmpty ? "" : (tab == 1 ? "Настройки" : (archive ? "Архив" : "Чаты")))
+            .toolbar {
+                if !token.isEmpty && tab == 0 {
+                    Button { composing.toggle() } label: { Image(systemName: composing ? "xmark.circle" : "square.and.pencil") }
+                        .accessibilityLabel(composing ? "Закрыть" : "Новый диалог")
+                }
+            }
             .toolbar(token.isEmpty ? .hidden : .visible, for: .navigationBar)
             .alert("Твой номер DwelGram", isPresented: $issued) {
                 Button("Скопировать") { UIPasteboard.general.string = number }
@@ -408,6 +482,7 @@ struct Messenger: View {
                     if path == "spaces" {
                         let space = try JSONDecoder().decode([String:String].self, from: response)
                         peer = space["address"] ?? ""
+                        tab = 0; composing = true
                         return "Создано " + peer
                     }
                     openProfile()

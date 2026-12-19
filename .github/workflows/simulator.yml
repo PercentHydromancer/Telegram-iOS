@@ -49,6 +49,12 @@ jobs:
           xcrun simctl io "$id" screenshot phone.png
           sips -Z 1050 phone.png --out "$RUNNER_TEMP/phone.png"
           base64 -i "$RUNNER_TEMP/phone.png" -b 4000 | sed "s/^/SCREEN-phone-/"
+          xcrun simctl terminate "$id" org.dwelgram.mobile
+          xcrun simctl launch "$id" org.dwelgram.mobile -DwelThreadPreview -AppleLanguages '(ru)'
+          sleep 4
+          xcrun simctl io "$id" screenshot thread.png
+          sips -Z 1050 thread.png --out "$RUNNER_TEMP/thread.png"
+          base64 -i "$RUNNER_TEMP/thread.png" -b 4000 | sed "s/^/SCREEN-thread-/"
       - uses: actions/upload-artifact@v4
         with:
           name: DwelGram-screens
@@ -56,3 +62,4 @@ jobs:
             light.png
             dark.png
             phone.png
+            thread.png
