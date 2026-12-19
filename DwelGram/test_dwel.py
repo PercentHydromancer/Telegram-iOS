@@ -284,3 +284,42 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.post("/gifts/send",headers=b,json=dict(number=self.number(10),serial=serial)).status_code,200)
         self.assertEqual(profile(a)["collection"][0]["serial"],serial)
         self.assertEqual(profile(b)["stars"],0)
+
+    def test_api_bot(self):
+        a,b=self.auth(10),self.auth(11)
+        info=dict(name="Echo",username="EchoBot")
+        def create(h):
+            return self.client.post("/botfather/create",json=info,headers=h)
+        token=create(a).json()["token"]
+        key={"Authorization":"Bearer "+token}
+        self.assertEqual(create(b).status_code,409)
+        self.assertEqual(self.client.get("/bot/v1/getMe",headers=key).json()["result"]["username"],"echobot")
+        self.assertEqual(self.client.get("/botfather/list",headers=b).json(),[])
+        self.assertEqual(self.client.get("/profile",headers=key).status_code,401)
+        reply=dict(chat_id=self.number(11),text="Hi")
+        self.assertEqual(self.client.post("/bot/v1/sendMessage",headers=key,json=reply).status_code,403)
+        self.client.post("/messages",headers=b,json=dict(number="@echobot",body="/start"))
+        events=self.client.get("/bot/v1/getUpdates",headers=key).json()["result"]
+        self.assertEqual(events[0]["message"]["text"],"/start")
+        self.assertEqual(self.client.post("/bot/v1/sendMessage",headers=key,json=reply).status_code,200)
+        self.assertEqual(self.client.get("/dialogs",headers=b).json()[0]["body"],"Hi")
+        self.assertEqual(self.client.post("/botfather/rotate",headers=b,json=info).status_code,403)
+        self.assertEqual(self.client.post("/botfather/rotate",headers=a,json=info).status_code,200)
+        self.assertEqual(self.client.get("/bot/v1/getMe",headers=key).status_code,401)
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_badges_and_handles(self):
+        a,b=self.auth(10),self.auth(11)
+        self.client.post("/spaces",headers=a,json=dict(name="News",channel=True,members=self.number(11)))
+        def post(path,h,**params):return self.client.post(path,json=params,headers=h)
+        for h,code in [(b,403),(a,200)]:
+            self.assertEqual(post("/admin/verify",h,channel="!News",enabled=True).status_code,code)
+            self.assertEqual(post("/admin/username",h,target="!News",handle="vip").status_code,code)
+        self.assertTrue(self.client.get("/dialogs",headers=b).json()[0]["verified"])
+        self.assertEqual(post("/resolve",b,handle="@VIP").json()["address"],"!News")
+        self.assertEqual(post("/admin/username",a,target=self.number(11),handle="vip").status_code,409)
+        self.assertEqual(post("/admin/username",a,target=self.number(11),handle="one").status_code,200)
+        self.assertEqual(post("/profile/edit",b,name="Neo",handle="one").status_code,200)
+        self.assertEqual(post("/profile/edit",b,name="Neo",handle="newname").status_code,403)
+        self.assertEqual(post("/admin/verify",a,channel="!News",enabled=False).status_code,200)
+        self.assertFalse(self.client.get("/dialogs",headers=b).json()[0]["verified"])

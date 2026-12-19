@@ -185,7 +185,9 @@ def dialogs(authorization: str = Header("")):
         rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM voices WHERE message=messages.id) AS INTEGER) AS voice,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE id IN
             (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
             ORDER BY id DESC""",dict(user=identity(db,authorization)))
-        return [dict(row) for row in rows]
+        verified = {r["address"] for r in db.execute("SELECT address FROM badges")}
+        aliases = {r["target"]:r["handle"] for r in db.execute("SELECT target,handle FROM usernames WHERE assigned=1")}
+        return [dict(row,verified=row["recipient"] in verified,alias=aliases.get(row["recipient"])) for row in rows]
 
 
 class Change(BaseModel):
@@ -250,6 +252,9 @@ def profile(authorization: str = Header(""), number: str | None = None):
             if target != user:
                 result.pop("automation")
                 result.pop("birthday")
+        public_name=db.execute("SELECT handle FROM usernames WHERE target=?",(target,)).fetchone()
+        if public_name:
+            result["handle"]=public_name[0]
         result["collection"] = [dict(serial=a,name=g,variant=v) for a,g,v in db.execute(
             "SELECT id,gift,variant FROM awards JOIN upgrades ON award=id WHERE account=? ORDER BY id DESC",(target,))]
         if not result["collection"]:
@@ -307,6 +312,8 @@ def create_space(data: Space, authorization: str = Header("")):
         if reply and data.channel:
             raise HTTPException(422)
         address = ("@" if reply else "!" if data.channel else "#") + data.name
+        if reply:
+            reserve_handle(db,address,data.name.lower(),False)
         members = {n.strip() for n in data.members.split(",") if n.strip()} | {actor}
         if len(members)>100 or (reply and data.members):
             raise HTTPException(422)
@@ -467,7 +474,7 @@ class EditProfile(BaseModel):
     surname: str = Field(default="",max_length=64)
     bio: str = Field(default="",max_length=70)
     avatar: str = Field(default="",max_length=400000)
-    handle: str = Field(default="",pattern=r"^(?:[a-zA-Z][a-zA-Z0-9_]{3,31})?$")
+    handle: str = Field(default="",pattern=r"^(?:[a-zA-Z][a-zA-Z0-9_]{0,31})?$")
     birthday: str = Field(default="",max_length=10)
     accent: Literal["blue","green","purple","orange"] = "blue"
     channel: str = Field(default="",max_length=33)
@@ -495,6 +502,9 @@ def edit_profile(data: EditProfile, authorization: str = Header("")):
                 raise HTTPException(403)
         if data.handle and db.execute("SELECT 1 FROM details WHERE handle=? AND account<>?",(data.handle.lower(),user)).fetchone():
             raise HTTPException(409)
+        if 0 < len(data.handle) < 4 and not db.execute("SELECT 1 FROM usernames WHERE target=? AND handle=? AND assigned=1",(user,data.handle.lower())).fetchone():
+            raise HTTPException(403)
+        reserve_handle(db,user,data.handle.lower(),False)
         db.execute("DELETE FROM details WHERE account=?",(user,))
         if not db.execute("INSERT OR IGNORE INTO details VALUES(?,?,?,?,?,?,?,?)",(user,data.surname,data.bio,data.handle.lower() or None,data.birthday,data.accent,data.channel,data.automation)).rowcount:
             raise HTTPException(409)
@@ -544,3 +554,169 @@ def transfer(data: Transfer, authorization: str = Header("")):
             raise HTTPException(409)
         db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(user,data.number,"🎁 "+row[1]+(" №"+str(row[0]) if data.serial else ""),int(time.time())))
     return {"ok":True}
+
+
+def reserve_handle(db,target,handle,assigned):
+    if handle in ("botfather","dwelgram","support","admin"):
+        raise HTTPException(409)
+    current=db.execute("SELECT handle,assigned FROM usernames WHERE target=?",(target,)).fetchone()
+    if current and current[1] and not assigned:
+        if current[0]!=handle:
+            raise HTTPException(403)
+        return
+    if handle:
+        other=db.execute("SELECT 1 FROM details WHERE handle=? AND account<>?",(handle,target)).fetchone()
+        existing=db.execute("SELECT 1 FROM spaces WHERE lower(address)=? AND address<>?",("@"+handle,target)).fetchone()
+        if other or existing:
+            raise HTTPException(409)
+    db.execute("DELETE FROM usernames WHERE target=?",(target,))
+    if handle and not db.execute("INSERT OR IGNORE INTO usernames VALUES(?,?,?)",(handle,target,int(assigned))).rowcount:
+        raise HTTPException(409)
+
+
+class ChannelBadge(BaseModel):
+    channel:str=Field(pattern=r"^![a-zA-Zа-яА-ЯёЁ0-9_]{2,32}$")
+    enabled:bool
+
+
+@app.post("/admin/verify")
+def verify_channel(data:ChannelBadge,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        admin=identity(db,authorization)
+        if not is_admin(db,admin):
+            raise HTTPException(403)
+        if not db.execute("SELECT 1 FROM spaces WHERE address=?",(data.channel,)).fetchone():
+            raise HTTPException(404)
+        db.execute("DELETE FROM badges WHERE address=?",(data.channel,))
+        if data.enabled:
+            db.execute("INSERT INTO badges VALUES(?,?)",(data.channel,admin))
+        return {"ok":True}
+
+
+class Assignment(BaseModel):
+    target:str=Field(min_length=2,max_length=40)
+    handle:str=Field(pattern=r"^(?:[a-zA-Z][a-zA-Z0-9_]{0,31})?$")
+
+
+@app.post("/admin/username")
+def assign_name(data:Assignment,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        if not is_admin(db,identity(db,authorization)):
+            raise HTTPException(403)
+        if not (db.execute("SELECT 1 FROM accounts WHERE id=?",(data.target,)).fetchone() or
+                (data.target.startswith("!") and db.execute("SELECT 1 FROM spaces WHERE address=?",(data.target,)).fetchone())):
+            raise HTTPException(404)
+        handle=data.handle.lower()
+        reserve_handle(db,data.target,handle,True)
+        db.execute("UPDATE details SET handle=? WHERE account=?",(handle or None,data.target))
+        return {"ok":True}
+
+
+class Resolve(BaseModel):
+    handle:str=Field(min_length=1,max_length=34)
+
+
+@app.post("/resolve")
+def resolve(data:Resolve,request:Request,authorization:str=Header("")):
+    limit_auth(request,"resolve",40)
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        key=data.handle.lstrip("@").lower()
+        row=db.execute("SELECT target FROM usernames WHERE handle=? UNION SELECT account FROM details WHERE handle=? UNION SELECT address FROM spaces WHERE lower(address)=?",(key,key,"@"+key)).fetchone()
+        if not row or (row[0].startswith("!") and not db.execute("SELECT 1 FROM members WHERE address=? AND account=?",(row[0],user)).fetchone()):
+            raise HTTPException(404)
+        return {"address":row[0]}
+
+
+class BotName(BaseModel):
+    username:str=Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{4,31}$")
+
+
+class CreateBot(BotName):
+    name:str=Field(min_length=1,max_length=48)
+
+
+def issue_key(db,address,label):
+    token="dg_"+secrets.token_urlsafe(32)
+    db.execute("DELETE FROM botkeys WHERE address=?",(address,))
+    db.execute("INSERT INTO botkeys VALUES(?,?,?)",(address,digest(token),label))
+    return {"username":address,"token":token}
+
+
+@app.post("/botfather/create")
+def create_bot(data:CreateBot,request:Request,authorization:str=Header("")):
+    limit_auth(request,"createbot",8)
+    with closing(bot.connect()) as db,db:
+        owner=identity(db,authorization)
+        name=data.username.lower()
+        if not name.endswith("bot") or not data.name.strip():
+            raise HTTPException(422)
+        address="@"+name
+        if db.execute("SELECT 1 FROM spaces WHERE address=?",(address,)).fetchone():
+            raise HTTPException(409)
+        reserve_handle(db,address,name,False)
+        if not db.execute("INSERT OR IGNORE INTO spaces VALUES(?,?,?)",(address,owner,"")).rowcount:
+            raise HTTPException(409)
+        return issue_key(db,address,data.name.strip())
+
+
+@app.get("/botfather/list")
+def my_bots(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        return [dict(username=a,name=b) for a,b in db.execute("SELECT spaces.address,label FROM spaces JOIN botkeys ON spaces.address=botkeys.address WHERE creator=? ORDER BY label",(user,))]
+
+
+@app.post("/botfather/rotate")
+def rotate(data:BotName,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        address="@"+data.username.lower()
+        row=db.execute("SELECT label FROM botkeys JOIN spaces ON spaces.address=botkeys.address WHERE creator=? AND spaces.address=?",(user,address)).fetchone()
+        if not row:
+            raise HTTPException(403)
+        return issue_key(db,address,row[0])
+
+
+def api_bot(db,authorization):
+    if authorization.startswith("Bearer dg_"):
+        row=db.execute("SELECT address,label FROM botkeys WHERE fingerprint=?",(digest(authorization[7:]),)).fetchone()
+        if row:
+            return row
+    raise HTTPException(401)
+
+
+@app.get("/bot/v1/getMe")
+def bot_me(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        address,name=api_bot(db,authorization)
+        return {"ok":True,"result":{"username":address[1:],"first_name":name,"is_bot":True}}
+
+
+@app.get("/bot/v1/getUpdates")
+def updates(offset:int=0,limit:int=50,authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        address,_=api_bot(db,authorization)
+        if offset<0 or offset>9223372036854775807 or not 1<=limit<=100:
+            raise HTTPException(422)
+        items=db.execute("SELECT id,sender,body,sent FROM messages WHERE recipient=? AND id>=? ORDER BY id LIMIT ?",(address,offset,limit))
+        return {"ok":True,"result":[{"update_id":i,"message":{"message_id":i,"date":sent,"chat":{"id":sender,"type":"private"},"text":body}} for i,sender,body,sent in items]}
+
+
+class BotMessage(BaseModel):
+    chat_id:str=Field(min_length=2,max_length=40)
+    text:str=Field(min_length=1,max_length=4000)
+
+
+@app.post("/bot/v1/sendMessage")
+def bot_send(data:BotMessage,request:Request,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        address,_=api_bot(db,authorization)
+        limit_auth(request,"reply"+address,60)
+        if not data.text.strip():
+            raise HTTPException(422)
+        if not db.execute("SELECT 1 FROM messages WHERE sender=? AND recipient=?",(data.chat_id,address)).fetchone():
+            raise HTTPException(403)
+        sent=int(time.time())
+        mid=db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?) RETURNING id",(address,data.chat_id,data.text,sent)).fetchone()[0]
+        return {"ok":True,"result":{"message_id":mid,"date":sent,"text":data.text,"chat":{"id":data.chat_id,"type":"private"}}}
