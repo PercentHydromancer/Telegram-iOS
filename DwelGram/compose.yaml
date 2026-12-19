@@ -1,0 +1,39 @@
+x-base: &base
+  build: .
+  restart: unless-stopped
+  read_only: true
+  volumes:
+    - state:/data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+services:
+  api:
+    <<: *base
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?Missing bot token}
+      DWEL_ADMIN_ID: ${DWEL_ADMIN_ID:-}
+      DWEL_ADMIN_PREFIX: ${DWEL_ADMIN_PREFIX:-+7}
+      FORWARDED_ALLOW_IPS: "*"
+  bot:
+    <<: *base
+    command: ["python","bot.py"]
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?Missing bot token}
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DWEL_DOMAIN: ${DWEL_DOMAIN:?Missing domain}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - configuration:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on: [api]
+volumes:
+  state:
+  certificates:
+  configuration:

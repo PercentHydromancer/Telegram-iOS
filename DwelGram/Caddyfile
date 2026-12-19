@@ -1,0 +1,8 @@
+{$DWEL_DOMAIN} {
+    request_body {
+        max_size 3MB
+    }
+    reverse_proxy api:8765 {
+        header_up X-Forwarded-For {remote_host}
+    }
+}
