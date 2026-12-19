@@ -1,0 +1,25 @@
+name: DwelGram IPA
+on:
+  push:
+    branches: [dwelgram]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Telegram/Telegram-iOS
+            submodules/AvatarPlaceholderColors
+            DwelGram
+      - run: bash DwelGram/ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DwelGram-iPhone
+          path: DwelGram-unsigned.ipa
+          if-no-files-found: error

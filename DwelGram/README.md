@@ -42,7 +42,7 @@ python3 build-system/Make/Make.py --cacheDir="$PWD/.build-cache" build \
   --configuration=debug_sim_arm64 --buildNumber=1 --target=//Telegram:DwelGram
 ```
 
-Сборка iOS на Linux не проверялась. Для устройства понадобятся подпись и профиль для bundle ID с суффиксом .dwelgram и доступный по HTTPS адрес base в Telegram/Telegram-iOS/DwelGram/DwelGram.swift. 127.0.0.1 подходит для симулятора на том же Mac, что и API.
+Сборка iOS на Linux не проверялась. Для устройства понадобятся подпись и профиль для bundle ID с суффиксом .dwelgram и доступный по HTTPS адрес API. Введи адрес на экране входа.
 
 ## Проверка
 

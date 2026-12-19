@@ -1,4 +1,6 @@
+#if !DWEL_IPA
 import AvatarPlaceholderColors
+#endif
 import Foundation
 import SwiftUI
 import UIKit
@@ -79,8 +81,7 @@ struct Letter: Identifiable, Decodable {
 struct Messenger: View {
     @State private var profile: DwelProfile?
     @State private var stats: DwelStats?
-    // Loopback for the iOS simulator on the server's Mac.
-    let base = URL(string: "http://127.0.0.1:8765")!
+    @AppStorage("dwelServer") private var server = ""
     @State private var number = ""
     @State private var code = ""
     @State private var token = ""
@@ -92,6 +93,13 @@ struct Messenger: View {
     @State private var error = ""
 
     func request(_ path: String, _ fields: [String:String]? = nil, target: String? = nil) async throws -> Data {
+        guard let base = URL(string: server), base.scheme == "https",
+              base.host != nil, base.user == nil, base.password == nil,
+              base.query == nil, base.fragment == nil else {
+            throw NSError(domain: "DwelGram", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Укажи HTTPS-адрес сервера DwelGram."
+            ])
+        }
         var url = base.appendingPathComponent(path)
         if let target {
             let encoded = target.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
@@ -170,6 +178,12 @@ struct Messenger: View {
         NavigationStack {
             List {
                 if token.isEmpty {
+                    Section("Сервер DwelGram") {
+                        TextField("https://…", text: $server)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: server) { _ in requested = false; code = "" }
+                        Text("Вводи код только на доверенном сервере.").font(.caption)
+                    }
                     Section("Вход в DwelGram") {
                         Text("Отправь /start боту и скопируй номер из раздела «Номера».")
                         TextField("+888-DG-12345678", text: $number)
