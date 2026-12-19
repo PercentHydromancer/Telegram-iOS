@@ -223,7 +223,11 @@
 // No-op except for being a human readable signal.
 #define ABSL_POINTERS_DEFAULT_NONNULL
 
+// Apple Clang in Xcode 26 advertises nullability_on_classes but rejects
+// _Nonnull on WebRTC scoped_refptr<T> return types. Use the existing
+// annotation-free fallback with that toolchain.
 #if defined(__clang__) && !defined(__OBJC__) && \
+    (!defined(__apple_build_version__) || __apple_build_version__ >= 18000000) && \
     ABSL_HAVE_FEATURE(nullability_on_classes)
 // absl_nonnull (default with `ABSL_POINTERS_DEFAULT_NONNULL`)
 //

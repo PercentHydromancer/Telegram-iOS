@@ -25,4 +25,4 @@ with open("build-input-dwel.json","w") as out:
 PY
 python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/telegram-bazel-cache" build \
   --configurationPath=build-input-dwel.json --xcodeManagedCodesigning \
-  --buildNumber="${GITHUB_RUN_NUMBER:-1}" --configuration=debug_sim_arm64 --target=//Telegram:DwelGram
+  --buildNumber="${GITHUB_RUN_NUMBER:-1}" --configuration=debug_sim_arm64 --continueOnError --target=//Telegram:DwelGram

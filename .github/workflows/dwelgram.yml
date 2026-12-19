@@ -26,4 +26,14 @@ jobs:
           persist-credentials: false
       - run: bash DwelGram/ipa.sh
         name: Compile device UI without distributing
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: dwel-sim-26-${{ github.sha }}
+          restore-keys: dwel-sim-26-
       - run: bash DwelGram/full-build.sh
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ~/telegram-bazel-cache
+          key: dwel-sim-26-${{ github.sha }}
