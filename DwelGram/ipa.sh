@@ -42,7 +42,7 @@ python3 - "$app" <<'PY'
 import os,plistlib,sys
 with open(sys.argv[1]+'/Info.plist','wb') as f:
     plistlib.dump(dict(CFBundleName="DwelGram",CFBundleDisplayName="DwelGram",
-        CFBundleIdentifier="org.dwelgram.mobile",CFBundleExecutable="DwelGram",
+        CFBundleURLTypes=[dict(CFBundleURLSchemes=["dwelgram"])],CFBundleIdentifier="org.dwelgram.mobile",CFBundleExecutable="DwelGram",
         CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
         CFBundleIcons=dict(CFBundlePrimaryIcon=dict(CFBundleIconFiles=["BlueIcon"])),CFBundleShortVersionString="0.5.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
         NSPhotoLibraryAddUsageDescription="Для сохранения выбранной фотографии профиля.",NSMicrophoneUsageDescription="Для записи голосовых сообщений в DwelGram.",LSRequiresIPhoneOS=True,MinimumOSVersion="16.0",UIDeviceFamily=[1],

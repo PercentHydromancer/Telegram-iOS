@@ -116,6 +116,13 @@ struct ProfileDetails:View {
         }
         Section {
             field("мобильный",displayPhone(person.number))
+            if let uid=person.uid {
+                HStack {
+                    field("ID DwelGram",String(uid))
+                    Spacer()
+                    Button {UIPasteboard.general.string=String(uid)} label:{Image(systemName:"doc.on.doc").padding(8)}.buttonStyle(.borderless).accessibilityLabel("Скопировать ID")
+                }
+            }
             HStack {
                 if let handle=person.handle,!handle.isEmpty {field("имя пользователя","@"+handle).foregroundColor(.accentColor)}
                 else {Text("QR-код профиля")}

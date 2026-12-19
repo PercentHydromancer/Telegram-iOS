@@ -10,18 +10,22 @@ import UIKit
 @objc(DwelGramDelegate)
 final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
+    func application(_ application:UIApplication,open url:URL,options:[UIApplication.OpenURLOptionsKey:Any]=[:])->Bool {
+        IncomingGift.shared.receive(url)
+    }
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = UIHostingController(rootView: Messenger())
         self.window = window
+        if let url=options?[.url] as? URL {_ = IncomingGift.shared.receive(url)}
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if ProcessInfo.processInfo.arguments.contains("-DwelSamplemarket") {
-            window.rootViewController=UIHostingController(rootView:NavigationStack{Market(api:{_,_ in Data("[]".utf8)})})
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot"].contains($0)}) {
+            window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
@@ -53,6 +57,7 @@ struct DwelProfile: Identifiable, Decodable {
     let gifts: [PlainGift]?
     let serial: Int?
     let animation: String?
+    var uid:Int? = nil
     var emoji:String? = nil
     var surname:String? = nil
     var handle:String? = nil
@@ -84,6 +89,7 @@ struct ProfileCard: View {
     @State var giftsVisible:Bool
     let stats: DwelStats?
     let submit: (String, [String:String]) async throws -> String
+    @State private var card:GiftRoute?
     @State private var target = ""
     @State private var amount = ""
     @State private var gift = ""
@@ -149,6 +155,9 @@ struct ProfileCard: View {
                                 VStack(alignment:.leading) {
                                     Text(edition.name+" №"+String(edition.serial)).font(.headline)
                                     Text(edition.variant).foregroundColor(edition.color)
+                                    if let code=edition.code {
+                                        Button("Карточка и ссылка"){card=GiftRoute(code:code)}.buttonStyle(.borderless)
+                                    }
                                     if profile.stars != nil {
                                         SellEdition(serial:edition.serial,api:api)
                                         GiftSend(gift:edition.name,serial:edition.serial) { perform("gifts/send",$0) }.disabled(working)
@@ -207,6 +216,7 @@ struct ProfileCard: View {
             .safeAreaInset(edge: .bottom) {
                 if !status.isEmpty { Text(status).padding().background(.regularMaterial) }
             }
+            .sheet(item:$card){route in GiftDetail(route:route,api:api)}
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -358,7 +368,7 @@ struct Messenger: View {
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, fetch: { before in
+        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             return try JSONDecoder().decode([Letter].self, from: data)
         }, photoData: { id in
@@ -399,6 +409,7 @@ struct Messenger: View {
     }
 
     @State private var confirmLogout=false
+    @ObservedObject private var incoming=IncomingGift.shared
     @State private var giftsFirst=false
     @State private var editAfterProfile=false
     @AppStorage("dwelFolders") private var folders=false
@@ -484,7 +495,10 @@ struct Messenger: View {
                 if showSetting("DwelGram для бизнеса") {
                     NavigationLink {BotFather(request:api,chat:{AnyView(thread($0))})} label:{MenuTitle("DwelGram для бизнеса","Business")}
                 }
-                if showSetting("Отправить подарок") {Button {openProfile(gifts:true)} label:{MenuTitle("Отправить подарок","Gift")}.tint(.primary)}
+                if showSetting("Отправить подарок"),let me {
+                    NavigationLink {GiftRecipients(me:me,peers:peers,contacts:contacts,recent:letters.map{$0.address(for:number)},api:api)}
+                        label:{MenuTitle("Отправить подарок","Gift")}
+                }
                 if showSetting("Все NFT") {NavigationLink {Market(api:api)} label:{MenuTitle("Все NFT","OriginalGift")}}
             }
             Section {
@@ -694,7 +708,7 @@ struct Messenger: View {
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number="+88800000001"
-                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город",birthday:"2000-02-29",birthdayVisibility:"all")
+                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город",birthday:"2000-02-29",birthdayVisibility:"all")
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
@@ -756,6 +770,9 @@ struct Messenger: View {
                 Button("Скопировать") { UIPasteboard.general.string = number }
                 Button("Готово", role: .cancel) {}
             } message: { Text(displayPhone(number) + "\nСохрани номер для следующего входа.") }
+            .sheet(item:Binding<GiftRoute?>(get:{token.isEmpty ? nil : incoming.route},set:{incoming.route=$0})) {route in
+                GiftDetail(route:route,api:api)
+            }
             .fullScreenCover(item:$profile,onDismiss:{
                 if editAfterProfile {editAfterProfile=false;editor=true}
                 if !token.isEmpty {Task {try? await readMe()}}

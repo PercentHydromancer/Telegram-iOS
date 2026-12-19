@@ -1,92 +1,157 @@
 import SwiftUI
 
-struct Sale:Decodable,Identifiable {
-    let serial,price:Int
-    let name,variant,seller,ref:String
-    let mine:Bool
-    var id:String {ref}
+struct GiftBid:Decodable,Identifiable {
+    let name,ticket,person:String
+    let serial,amount:Int
+    let incoming:Bool
+    var id:String {ticket}
+}
+
+@available(iOS 16.0,*)
+struct Offers:View {
+    let api:DwelAPI
+    @State private var bids:[GiftBid]?
+    @State private var confirm:GiftBid?
+    @State private var issue=""
+    @State private var busy=false
+    func reload() async {
+        do {bids=try JSONDecoder().decode([GiftBid].self,from:try await api("market/offers",nil))}
+        catch {issue=error.localizedDescription}
+    }
+    func decide(_ bid:GiftBid,_ agree:Bool) {
+        guard !busy else{return}
+        busy=true
+        Task { @MainActor in
+            defer {busy=false}
+            do {
+                _ = try await api("market/decide",["ticket":bid.ticket,"accept":agree ? "true":"false"])
+                issue=agree ? "Подарок продан":"Предложение закрыто"
+            } catch {issue=error.localizedDescription}
+            await reload()
+        }
+    }
+    var body:some View {
+        List {
+            if !issue.isEmpty {Text(issue)}
+            if let bids {
+                if bids.isEmpty {Text("Предложений пока нет").foregroundStyle(.secondary)}
+                ForEach(bids) {bid in
+                    VStack(alignment:.leading,spacing:9) {
+                        Text("\(bid.name) #\(bid.serial) · \(bid.amount) ⭐").bold()
+                        Text(bid.incoming ? "От "+bid.person:"Ваше предложение").foregroundStyle(.secondary)
+                        HStack {
+                            if bid.incoming {Button("Принять"){confirm=bid}}
+                            Button(bid.incoming ? "Отклонить":"Отозвать",role:.destructive){decide(bid,false)}
+                        }.buttonStyle(.borderless)
+                    }
+                }
+            } else if issue.isEmpty {ProgressView()}
+        }.disabled(busy).task{await reload()}.refreshable{await reload()}.navigationTitle("Офферы")
+        .alert(item:$confirm){bid in
+            Alert(title:Text("Продать \(bid.name) #\(bid.serial) за \(bid.amount) ⭐?"),primaryButton:.default(Text("Продать")){decide(bid,true)},secondaryButton:.cancel(Text("Отмена")))
+        }
+    }
 }
 
 @available(iOS 16.0,*)
 struct Market:View {
     let api:DwelAPI
+    var recipient:String?=nil
     @State private var sales:[Sale]?
-    @State private var selected:Sale?
+    @State private var selected:GiftRoute?
     @State private var issue=""
-    @State private var busy=false
     @State private var search=""
-    private let icons=["❤️","🌹","🧸","💐","💍","💎","🏆","🚀","🎂","🎁","🍾","⭐"]
-    let catalog=["Сердце","Роза","Мишка","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда"]
+    @State private var model=""
+    @State private var background=""
+    @State private var pattern=""
+    @State private var ascending=true
+    @State private var balance:Int?
+
     func refresh() async {
         do {
-            sales=try JSONDecoder().decode([Sale].self,from:try await api("market",nil))
+            let raw=try await api("market",nil)
+            sales=try JSONDecoder().decode([Sale].self,from:raw)
             issue=""
+            if let data=try? await api("profile",nil) {balance=(try? JSONDecoder().decode(DwelProfile.self,from:data))?.stars}
         } catch {issue=error.localizedDescription}
     }
-    func order(_ sale:Sale) {
-        busy=true
-        Task { @MainActor in
-            defer {busy=false}
-            do {
-                if sale.mine {_ = try await api("market/list",["serial":String(sale.serial),"price":"0"])}
-                else {_ = try await api("market/buy",["ref":sale.ref])}
-                await refresh()
-                issue=sale.mine ? "Снято с продажи":"Подарок добавлен в коллекцию"
-            } catch {issue=error.localizedDescription}
-        }
-    }
     var visibleSales:[Sale] {
-        (sales ?? []).filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.seller.localizedCaseInsensitiveContains(search)}
+        let items=(sales ?? []).filter{item in
+            if !model.isEmpty && item.name != model {return false}
+            if !background.isEmpty && item.variant != background {return false}
+            if !pattern.isEmpty && item.pattern != pattern {return false}
+            return search.isEmpty || item.name.localizedCaseInsensitiveContains(search) || item.seller.localizedCaseInsensitiveContains(search) || String(item.serial)==search
+        }
+        return ascending ? items:Array(items.reversed())
     }
-    private func offer(_ sale:Sale)->some View {
-        Button {selected=sale} label:{
-            HStack {
-                DwelMotion(name:"GiftUpgraded").frame(width:50,height:50)
-                VStack(alignment:.leading) {
-                    Text("\(sale.name) №\(sale.serial)").bold()
-                    Text("\(sale.variant) · \(sale.seller)").font(.caption).foregroundStyle(.secondary)
+    private func filter(_ title:String,_ options:[String],_ value:Binding<String>)->some View {
+        Menu {
+            Picker(title,selection:value){
+                Text("Все").tag("")
+                ForEach(options,id:\.self) {Text($0).tag($0)}
+            }
+        } label:{
+            HStack(spacing:4) {
+                Text(value.wrappedValue.isEmpty ? title:value.wrappedValue)
+                Image(systemName:"chevron.up.chevron.down").font(.caption2)
+            }.foregroundColor(value.wrappedValue.isEmpty ? .primary:.accentColor)
+        }
+    }
+    private var filters:some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:7) {
+                Button {ascending.toggle()} label:{Label("Цена",systemImage:ascending ? "arrow.up":"arrow.down")}
+                filter("Модель",StoreGift.all.map{$0.name},$model)
+                filter("Фон",["Янтарь","Лазурь","Изумруд","Аметист"],$background)
+                filter("Узор",["Искры","Сердца","Звёзды","Ромбы"],$pattern)
+            }.font(.subheadline.weight(.medium)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        }
+    }
+    @ViewBuilder private func grid(_ rows:[Sale])->some View {
+        let available=visibleSales
+        Text("Предложений · "+String(available.count)).foregroundStyle(.secondary)
+        filters
+        if available.isEmpty {
+            Text("Пока нет предложений").foregroundStyle(.secondary).padding(.vertical,14)
+            if !model.isEmpty || !pattern.isEmpty || !background.isEmpty || !search.isEmpty {
+                Button("Сбросить фильтры"){model="";pattern="";background="";search=""}
+            }
+        } else {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:9) {
+                ForEach(available){gift in
+                    Button {selected=gift.route} label:{GiftArtwork(sale:gift,large:false).clipShape(RoundedRectangle(cornerRadius:18))}
+                    .buttonStyle(.plain).accessibilityLabel(gift.name+" номер "+String(gift.serial))
                 }
-                Spacer()
-                Text("\(sale.price) ⭐")
             }
         }
-    }
-    @ViewBuilder private func sections(_ rows:[Sale])->some View {
-        Section("На продаже · \(rows.count)") {
-            ForEach(visibleSales) {sale in offer(sale)}
-            if rows.isEmpty {Text("Пока никто не продаёт подарки").foregroundStyle(.secondary)}
-        }
-        Section("Коллекции DwelGram") {
-            ForEach(catalog.filter{search.isEmpty || $0.localizedCaseInsensitiveContains(search)},id:\.self) { name in
-                let count=rows.filter{$0.name==name}.count
-                HStack(spacing:12) {
-                    if let i=catalog.firstIndex(of:name) {
-                        let glyph=icons[i]
-                        if let animation=DwelEmoji.animated[glyph] {
-                            DwelMotion(name:animation).frame(width:34,height:34)
-                        } else {Text(glyph).font(.title2).frame(width:34,height:34)}
-                    }
-                    Text(name)
-                    Spacer()
-                    Text(String(count)).foregroundStyle(.secondary)
-                }.contentShape(Rectangle()).onTapGesture{search=search==name ? "" : name}
+        Text("Коллекции").font(.headline).frame(maxWidth:.infinity,alignment:.leading).padding(.top,12)
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
+            ForEach(StoreGift.all) {gift in
+                Button {model=model==gift.name ? "" : gift.name} label:{
+                    VStack(spacing:5) {
+                        Text(gift.glyph).font(.system(size:44))
+                        Text(gift.name).font(.caption).lineLimit(1)
+                        Text(String(rows.filter{$0.name==gift.name}.count)).font(.caption.bold()).foregroundStyle(.secondary)
+                    }.frame(maxWidth:.infinity,minHeight:116).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:16))
+                    .overlay(RoundedRectangle(cornerRadius:16).stroke(model==gift.name ? Color.accentColor:Color.clear,lineWidth:2))
+                }.buttonStyle(.plain)
             }
         }
-    }
-    private func confirm(_ sale:Sale)->Alert {
-        let title=sale.mine ? "Снять с продажи":"Купить за \(sale.price) ⭐"
-        let message="\(sale.name) №\(sale.serial) · \(sale.variant)\nПродавец — \(sale.seller)\nТолько внутри DwelGram, без блокчейна."
-        return Alert(title:Text("Коллекционный подарок"),message:Text(message),primaryButton:.default(Text(title)){order(sale)},secondaryButton:.cancel(Text("Отмена")))
     }
     var body:some View {
-        List {
-            if !issue.isEmpty {Text(issue)}
-            if let sales {
-                sections(sales)
-            } else if issue.isEmpty {ProgressView()}
-        }.disabled(busy).navigationTitle("Все NFT").searchable(text:$search,prompt:"Подарок или продавец")
+        ScrollView {
+            VStack(spacing:10) {
+                if !issue.isEmpty {Text(issue).foregroundColor(.red)}
+                if let sales {grid(sales)} else if issue.isEmpty {ProgressView()}
+            }.padding(.horizontal,15)
+        }.background(Color(uiColor:.systemGroupedBackground)).navigationTitle(model.isEmpty ? "Все NFT":model)
+        .navigationBarTitleDisplayMode(.inline).searchable(text:$search,prompt:"Подарок, номер или продавец")
+        .toolbar {
+            ToolbarItem(placement:.navigationBarTrailing){NavigationLink("Офферы"){Offers(api:api)}}
+        }
+        .safeAreaInset(edge:.bottom){if let balance {Text("Баланс  ⭐ "+String(balance)).font(.subheadline.bold()).padding(12).background(.regularMaterial,in:Capsule())}}
         .task{await refresh()}.refreshable{await refresh()}
-        .alert(item:$selected,content:confirm)
+        .sheet(item:$selected,onDismiss:{Task{await refresh()}}){route in GiftDetail(route:route,api:api,recipient:recipient)}
     }
 }
 

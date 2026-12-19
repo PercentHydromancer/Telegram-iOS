@@ -4,6 +4,7 @@ import PhotosUI
 struct Edition: Identifiable,Decodable {
     let serial: Int
     let name,variant:String
+    let code:String?
     var id:Int { serial }
     var color:Color {
         switch variant {

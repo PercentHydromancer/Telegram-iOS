@@ -2232,6 +2232,8 @@ plist_fragment(
     <string>Для записи голосовых сообщений в DwelGram.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Для сохранения выбранной фотографии профиля.</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict><key>CFBundleURLSchemes</key><array><string>dwelgram</string></array></dict></array>
     <key>CFBundleDisplayName</key>
     <string>DwelGram</string>
     <key>CFBundleName</key>

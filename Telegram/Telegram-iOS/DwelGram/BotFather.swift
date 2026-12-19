@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ManagedBot:Decodable {
     let username,name:String
+    let welcome,url:String?
 }
 
 @available(iOS 16.0,*)
@@ -10,6 +11,7 @@ struct BotFather:View {
     let request:(String,[String:String]?) async throws -> Data
     let chat:(String)->AnyView
     @State private var bots:[ManagedBot]=[]
+    @AppStorage("dwelBotFatherStarted") private var started=false
     @State private var creating=false
     @State private var working=false
     @State private var label=""
@@ -46,6 +48,9 @@ struct BotFather:View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:14) {
+                if !started {
+                    Button("/start · Запустить"){withAnimation{started=true}}.buttonStyle(.borderedProminent)
+                } else {
                 Text("Я управляю ботами DwelGram. Нажмите /newbot, чтобы создать бота и получить ключ API.")
                 if !key.isEmpty {
                     Text(issued).font(.headline)
@@ -73,7 +78,9 @@ struct BotFather:View {
                 ForEach(bots,id:\.username){bot in
                     Divider()
                     NavigationLink {chat(bot.username)} label:{Label(bot.name+" · "+bot.username,systemImage:"message")}
+                    NavigationLink {MiniSettings(bot:bot,api:request)} label:{Label("Приветствие и мини-приложение",systemImage:"app.badge")}
                     Button("Перевыпустить токен",role:.destructive){rotate=bot.username}
+                }
                 }
             }.disabled(working).padding().frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:18)).padding()
         }.background(ChatWallpaper().ignoresSafeArea()).navigationTitle("BotFather · DwelGram")

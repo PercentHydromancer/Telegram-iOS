@@ -1,0 +1,31 @@
+#if targetEnvironment(simulator)
+import SwiftUI
+@available(iOS 16.0,*)
+struct GiftPreview: View {
+    let mode:String
+    let sample=String(repeating:"0",count:32)
+    func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
+        if path=="bots/app" {return Data("{\"url\":\"https://dwelgram-mobile-api.onrender.com/mini\"}".utf8)}
+        if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0}".utf8)}
+        let items:[[String:Any]]=StoreGift.all.enumerated().map { i,g in
+            ["serial":53344+i,"name":g.name,"seller":"Демо","mine":false,"price":360+i*5,"ref":sample,"code":String(i)+sample,"issued":12,"variant":["Изумруд","Лазурь","Янтарь","Аметист"][i%4]]
+        }
+        if path=="gifts/info" {return try JSONSerialization.data(withJSONObject:items[0])}
+        return try JSONSerialization.data(withJSONObject:items)
+    }
+    var body:some View {
+        NavigationStack {
+            switch mode {
+            case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:nil)
+            case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
+            case "-DwelSamplebot":
+                ThreadScreen(user:"Я",address:"@examplebot",api:data,fetch:{_ in
+                    [Letter(id:1,sent:1700000000,photo:nil,sender:"Я",recipient:"@examplebot",body:"/start"),
+                     Letter(id:2,sent:1700000001,photo:nil,sender:"@examplebot",recipient:"Я",body:"Привет! Ваш ID в DwelGram — 281906035.")]
+                },photoData:{_ in Data()},voiceData:{_ in Data()},post:{_,_ in},showProfile:{})
+            default:Market(api:data)
+            }
+        }
+    }
+}
+#endif

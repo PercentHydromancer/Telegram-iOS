@@ -38,6 +38,7 @@ struct NumberBot: View {
     @State private var code = ""
     @State private var result = [String:String]()
     @State private var busy = false
+    @State private var started=false
     @State private var message = ""
 
     func request(_ prefix: String) {
@@ -61,6 +62,7 @@ struct NumberBot: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading,spacing: 12) {
+                    if !started {Button("/start · Запустить"){withAnimation{started=true}}.buttonStyle(.borderedProminent)} else {
                     Text("Привет! Я бот DwelGram. Выберите раздел.")
                         .padding().background(.background,in:RoundedRectangle(cornerRadius:16))
                     HStack {
@@ -83,6 +85,7 @@ struct NumberBot: View {
                     } else if !section.isEmpty {
                         Text(section == "Донат" ? "Приём донатов пока отключён." : "Начальный баланс — 0 ⭐. После входа баланс доступен в профиле.")
                             .padding().background(.background,in:RoundedRectangle(cornerRadius:16))
+                    }
                     }
                     if busy { ProgressView() }
                     if !message.isEmpty { Text(message).padding().background(.background) }

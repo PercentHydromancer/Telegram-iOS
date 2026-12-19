@@ -27,7 +27,8 @@ struct DialogLine: View {
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
                 if let alias=item.alias {Text("@"+alias).font(.caption).foregroundColor(.secondary)}
-                if preview { Text(DwelSticker.decode(item.body) != nil ? "Стикер" : (item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
+                if preview && GiftRoute.parse(item.body) != nil {Text("🎁 Подарок").foregroundStyle(.secondary)}
+                else if preview { Text(DwelSticker.decode(item.body) != nil ? "Стикер" : (item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
         }
         .padding(.vertical, 4)
@@ -40,6 +41,7 @@ struct ThreadScreen: View {
     @AppStorage("dwelBubble") private var bubble = 0
     let user: String
     let address: String
+    var api:DwelAPI = {_,_ in throw URLError(.unsupportedURL)}
     var displayName:String? = nil
     var avatar:String? = nil
     var verified:Bool = false
@@ -159,7 +161,9 @@ struct ThreadScreen: View {
                 .overlay(alignment:.leading){Rectangle().fill(mine ? Color.green : .orange).frame(width:3)}.clipShape(RoundedRectangle(cornerRadius:5))
             }
             HStack(alignment:.bottom,spacing:5) {
-                if let sticker=DwelSticker.decode(item.body) {
+                if let route=GiftRoute.parse(item.body) {
+                    GiftMessage(route:route,api:api)
+                } else if let sticker=DwelSticker.decode(item.body) {
                     DwelSticker(name:sticker).frame(width:148,height:148)
                 } else if isSpace,let url=Broadcast.parse(item.body) {
                     BroadcastLink(url:url)
@@ -186,6 +190,9 @@ struct ThreadScreen: View {
                     in:BubbleContour(mine:mine,above:above,below:below,radius:radius))
         .contextMenu {
             Button("Ответить") { editing=nil; reply=item }
+            if let route=GiftRoute.parse(item.body) {
+                Button("Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString}
+            }
             if DwelSticker.decode(item.body)==nil {Button("Скопировать") { UIPasteboard.general.string = item.body }}
             if mine {
                 if DwelSticker.decode(item.body)==nil {Button("Изменить") { recording.discard(); reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }}
@@ -211,6 +218,9 @@ struct ThreadScreen: View {
                 .refreshable { await load() }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
 
+            }
+            if address.hasPrefix("@") {
+                BotActions(address:address,api:api,started:messages.contains{$0.sender==user && $0.body.hasPrefix("/start")},start:{publish("/start")}).disabled(sending)
             }
             if let reply {
                 HStack {
