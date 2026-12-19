@@ -152,12 +152,20 @@ struct ThreadScreen: View {
                         Image(systemName: "paperclip").font(.title2)
                     }
                 }
-                TextField("Сообщение", text: $draft, axis: .vertical)
-                    .lineLimit(1...5).fixedSize(horizontal:false, vertical:true).padding(.horizontal,14).padding(.vertical,9).background(Color(uiColor:.systemBackground),in:Capsule())
+                Text(draft + " ")
+                    .font(.body).lineLimit(5).fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,minHeight:24,alignment:.leading)
+                    .hidden()
+                    .overlay {
+                        TextField("Сообщение", text: $draft, axis: .vertical)
+                            .font(.body).lineLimit(1...5)
+                    }
+                    .padding(.horizontal,14).padding(.vertical,8)
+                    .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
                 Button { submit() } label: {
                     Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill").font(.title)
                 }.font(.title2).disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }.fixedSize(horizontal:false, vertical:true).disabled(sending).padding(.horizontal).padding(.bottom, 8)
+            }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(address)

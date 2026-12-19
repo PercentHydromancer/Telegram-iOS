@@ -1,3 +1,4 @@
+# Verify empty composer height.
 # Capture bot-issued number entry.
 # Verify unified number entry.
 # Capture the UIKit logo fallback on arm64 simulators.
