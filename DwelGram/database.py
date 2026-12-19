@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS reservations(number TEXT PRIMARY KEY, proof TEXT NOT 
     CREATE TABLE IF NOT EXISTS identities(account TEXT PRIMARY KEY REFERENCES accounts(id), name TEXT, avatar TEXT);
     CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY REFERENCES accounts(id), salt BYTEA, verifier BYTEA);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, account TEXT, expires BIGINT);
-CREATE TABLE IF NOT EXISTS approvals(ticket TEXT PRIMARY KEY, account TEXT, expires BIGINT, approved INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS devprompt(owner BIGINT PRIMARY KEY, expires BIGINT);
+    CREATE TABLE IF NOT EXISTS approvals(ticket TEXT PRIMARY KEY, account TEXT, expires BIGINT, approved INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS collectibles(serial BIGSERIAL PRIMARY KEY, account TEXT UNIQUE, animation TEXT);
 CREATE TABLE IF NOT EXISTS awards(id BIGSERIAL PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created BIGINT);
 CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);

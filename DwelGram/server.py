@@ -31,7 +31,7 @@ rates = defaultdict(deque)
 
 
 class Number(BaseModel):
-    number: str = Field(pattern=r"^\+(7|380|888)(?:-DG-)?[0-9]{8}$")
+    number: str = Field(pattern=r"^\+(?:888888|(?:7|380|888)(?:-DG-)?[0-9]{8})$")
 
 
 class Login(Number):
@@ -52,7 +52,7 @@ def digest(token):
 
 @app.post("/approve")
 def issue(data: Number, request: Request):
-    if os.getenv("DWEL_NATIVE_ONLY") == "1":
+    if os.getenv("DWEL_NATIVE_ONLY") == "1" and not os.getenv("BOT_TOKEN"):
         raise HTTPException(404)
     now = time.monotonic()
     with lock, closing(bot.connect()) as db:
@@ -66,7 +66,9 @@ def issue(data: Number, request: Request):
             if len(times) >= limit or (key == data.number and times and times[-1] > now - 60):
                 raise HTTPException(429)
             times.append(now)
-        row = db.execute("SELECT owner FROM accounts WHERE id=?", (data.number,)).fetchone()
+        row = db.execute("SELECT owner FROM accounts WHERE id=? AND owner IS NOT NULL", (data.number,)).fetchone()
+        if os.getenv("BOT_TOKEN") and not row:raise HTTPException(404)
+        fresh=not db.execute("SELECT 1 FROM identities WHERE account=?",(data.number,)).fetchone()
         ticket = secrets.token_urlsafe(24)
         with db:
             db.execute("DELETE FROM approvals WHERE expires<=? OR account=?", (time.time(), data.number))
@@ -80,12 +82,12 @@ def issue(data: Number, request: Request):
                          reply_markup={"inline_keyboard":[[{"text":"Подтвердить вход","callback_data":"allow:"+digest(ticket)[:48]}]]})
         except Exception:
             raise HTTPException(503) from None
-    return {"ticket":ticket}
+    return {"ticket":ticket,"fresh":"1" if fresh else "0"}
 
 
 @app.post("/login")
 def login(data: Login):
-    if os.getenv("DWEL_NATIVE_ONLY") == "1": raise HTTPException(404)
+    if os.getenv("DWEL_NATIVE_ONLY") == "1" and not os.getenv("BOT_TOKEN"): raise HTTPException(404)
     token = secrets.token_urlsafe(32)
     with closing(bot.connect()) as db, db:
         used = db.execute("""DELETE FROM approvals WHERE ticket=? AND account=?
@@ -97,7 +99,7 @@ def login(data: Login):
                    (data.number,secrets.choice(["GiftUpgraded","GiftUnpack","PremiumStar"])))
         db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
         db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token),data.number,int(time.time())+86400))
-    return {"token":token}
+    return {"token":token,"number":data.number}
 
 
 def identity(db, auth):
@@ -235,6 +237,9 @@ def logout(authorization: str = Header("")):
 
 
 def is_admin(db, number):
+    if os.getenv("BOT_TOKEN") or number=="+888888":
+        row=db.execute("SELECT owner FROM accounts WHERE id=? AND prefix='dev'",(number,)).fetchone()
+        return bool(row and number=="+888888" and str(row[0])==os.getenv("DWEL_ADMIN_ID"))
     native = os.getenv("DWEL_ADMIN_NUMBER","")
     if native:
         return number == native and bool(db.execute(
@@ -256,7 +261,7 @@ def profile(authorization: str = Header(""), number: str | None = None):
             raise HTTPException(404)
         admin = is_admin(db, target)
         gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
-        result = {"uid":user_id(db,target),"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
+        result = {"verified":bool(db.execute("SELECT 1 FROM badges WHERE address=?",(target,)).fetchone()),"uid":user_id(db,target),"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
                 "canAdmin": admin and target == user}
         info = db.execute("SELECT name,avatar FROM identities WHERE account=?", (target,)).fetchone()
         if info:
@@ -433,6 +438,7 @@ class BotChoice(BaseModel):
 
 @app.post("/bot/number")
 def issue_number(data: BotChoice, request: Request):
+    if os.getenv("BOT_TOKEN"):raise HTTPException(404)
     limit_auth(request,"number",10)
     with closing(bot.connect()) as db, db:
         return bot.reserve(db,data.prefix)
@@ -622,7 +628,7 @@ def reserve_handle(db,target,handle,assigned):
 
 
 class ChannelBadge(BaseModel):
-    channel:str=Field(pattern=r"^![a-zA-Zа-яА-ЯёЁ0-9_]{2,32}$")
+    channel:str=Field(pattern=r"^(?:![a-zA-Zа-яА-ЯёЁ0-9_]{2,32}|\+[0-9]{6,11})$")
     enabled:bool
 
 
@@ -632,7 +638,7 @@ def verify_channel(data:ChannelBadge,authorization:str=Header("")):
         admin=identity(db,authorization)
         if not is_admin(db,admin):
             raise HTTPException(403)
-        if not db.execute("SELECT 1 FROM spaces WHERE address=?",(data.channel,)).fetchone():
+        if not db.execute("SELECT 1 FROM spaces WHERE address=? UNION SELECT 1 FROM accounts WHERE id=?",(data.channel,data.channel)).fetchone():
             raise HTTPException(404)
         db.execute("DELETE FROM badges WHERE address=?",(data.channel,))
         if data.enabled:
@@ -1094,3 +1100,52 @@ def gift_page(code:str):
     <title>Подарок DwelGram</title><body style="text-align:center;font:18px system-ui;padding:20vh 8px;background:#eff1f7">
     <div style="font-size:74px">🎁</div><h2>Подарок #{row[0]}</h2><p>Коллекция DwelGram</p>
     <a style="display:inline-block;padding:16px;background:#0786ff;color:white;border-radius:28px;text-decoration:none" href="dwelgram://gift/{code}">Открыть в DwelGram</a></body></html>"""
+
+def webhook_secret():
+    return digest("dwelgram-webhook:"+os.environ["BOT_TOKEN"])
+
+bot_name=""
+
+@app.on_event("startup")
+def connect_telegram():
+    global bot_name
+    if os.getenv("BOT_TOKEN"):
+        try:
+            name=bot.telegram("getMe")["username"]
+            bot.telegram("setWebhook",url="https://dwelgram-mobile-api.onrender.com/telegram/update",
+                         secret_token=webhook_secret(),allowed_updates=["message","callback_query"])
+            bot_name=name
+        except Exception:
+            print("Telegram webhook unavailable. Check BOT_TOKEN and restart.")
+
+@app.get("/telegram/status")
+def telegram_status():
+    return {"username":bot_name}
+
+@app.post("/telegram/update")
+def telegram_update(update:dict,x_telegram_bot_api_secret_token:str=Header("")):
+    if not os.getenv("BOT_TOKEN") or not secrets.compare_digest(webhook_secret().encode(),x_telegram_bot_api_secret_token.encode()):
+        raise HTTPException(403)
+    with closing(bot.connect()) as db:
+        bot.handle(db,update)
+    return {"ok":True}
+
+@app.get("/stars/history")
+def star_history(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        return [dict(id=i,amount=a,created=c) for i,a,c in db.execute("SELECT id,stars,created FROM awards WHERE account=? AND stars<>0 ORDER BY id DESC",(user,))]
+
+class StarSend(Number):
+    amount:int=Field(gt=0,le=99999999)
+
+@app.post("/stars/send")
+def star_send(data:StarSend,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        sender=identity(db,authorization)
+        if sender==data.number or not db.execute("SELECT id FROM accounts WHERE id=?",(data.number,)).fetchone():
+            raise HTTPException(422)
+        lock_balance(db,sender,data.amount)
+        for account,amount in [(sender,-data.amount),(data.number,data.amount)]:
+            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(sender,account,amount,int(time.time())))
+        return {"ok":True}

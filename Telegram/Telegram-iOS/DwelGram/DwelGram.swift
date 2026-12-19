@@ -24,7 +24,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplestars","-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
             window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
@@ -57,6 +57,7 @@ struct DwelProfile: Identifiable, Decodable {
     let gifts: [PlainGift]?
     let serial: Int?
     let animation: String?
+    var verified:Bool? = nil
     var uid:Int? = nil
     var emoji:String? = nil
     var surname:String? = nil
@@ -114,7 +115,7 @@ struct ProfileCard: View {
     var body: some View {
         NavigationStack {
             List {
-                ProfileDetails(person:profile,gifts:$giftsVisible)
+                ProfileDetails(person:profile,gifts:$giftsVisible,api:api)
                 if !giftsVisible,let channel=profile.channel,!channel.isEmpty {
                     ChannelPosts(channel:channel,load:posts)
                 }
@@ -319,7 +320,7 @@ struct Messenger: View {
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
             if status==409 && path.hasPrefix("market") {throw NSError(domain:"Market",code:409,userInfo:[NSLocalizedDescriptionKey:"Предложение изменилось. Обновите список."])}
-            let reasons = [402:"Не хватает звёзд.",403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
+            let reasons = [402:"Не хватает звёзд.",403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Сначала подтвердите вход в Telegram. Если прошло 5 минут, запросите вход снова.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Повтори попытку немного позже."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
@@ -455,7 +456,7 @@ struct Messenger: View {
                     if let me {ZoomPortrait(person:me)}
                     HStack {Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold));StatusMark(emoji:me?.emoji)}
                     Text(displayPhone(number) + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
-                }.padding(.top,18).frame(maxWidth:.infinity).listRowBackground(Color.clear)
+                }.padding(.top,6).padding(.bottom,20).frame(maxWidth:.infinity).listRowBackground(Color.clear)
                 if settingsSearch {TextField("Поиск по настройкам",text:$settingText).focused($searching).id("search").onAppear{searching=true}}
                 if showSetting("Изменить фотографию") {
                     Button {editor=true} label:{
@@ -493,7 +494,7 @@ struct Messenger: View {
                     }} label:{MenuTitle("DwelGram Premium","Premium")}
                 }
                 if showSetting("Мои звёзды") {
-                    Button {openProfile(gifts:true)} label:{HStack {MenuTitle("Мои звёзды","Stars");Spacer();Text(String(me?.stars ?? 0)).foregroundStyle(.secondary)}}.tint(.primary)
+                    NavigationLink {StarWallet(api:api)} label:{HStack {MenuTitle("Мои звёзды","Stars");Spacer();Text(String(me?.stars ?? 0)).foregroundStyle(.secondary)}}.tint(.primary)
                 }
                 if showSetting("DwelGram для бизнеса") {
                     NavigationLink {BotFather(request:api,chat:{AnyView(thread($0))})} label:{MenuTitle("DwelGram для бизнеса","Business")}
@@ -664,19 +665,9 @@ struct Messenger: View {
     }
 
     private var signInForm: some View {
-        AuthorizationFlow(registering: $registering, prefix: $prefix, number: $number,
-                          password: $password, confirmation: $confirmPassword, error: $error, lookup: { value in
-            let data = try await request("lookup",["number":value])
-            guard let exists = try JSONDecoder().decode([String:Bool].self,from:data)["exists"] else { throw URLError(.cannotParseResponse) }
-            return exists
-        }, issue: { code in
-            let data = try await request("bot/number", ["prefix":code])
-            return try JSONDecoder().decode([String:String].self,from:data)
-        }) { name, avatar, proof in
+        AuthorizationFlow(prefix:$prefix,number:$number,error:$error,api:api) { name,avatar,ticket in
                     run {
-                        let fields = registering ? ["prefix":prefix,"password":password,"number":number,"name":name,"avatar":avatar,"proof":proof] :
-                            ["number":number,"password":password]
-                        let data = try await request(registering ? "register" : "signin", fields)
+                        let data = try await request("login",["number":number,"ticket":ticket])
                         let result = try JSONDecoder().decode([String:String].self, from: data)
                         guard let account = result["number"], let session = result["token"] else {
                             throw URLError(.cannotParseResponse)
@@ -689,6 +680,7 @@ struct Messenger: View {
                         if !DeviceSession(server: server, number: number, token: token).save() {
                             error = "Не удалось сохранить вход на устройстве."
                         }
+                        if !name.isEmpty {_ = try await request("profile/edit",["name":name,"avatar":avatar])}
                         try await refresh()
                     }
                 }

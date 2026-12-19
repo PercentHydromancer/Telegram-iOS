@@ -100,18 +100,18 @@ struct ChannelAdmin:View {
     @State private var handle=""
     @State private var revoke=false
     var body:some View {
-        Section("Верификация каналов") {
-            TextField("!канал",text:$channel).autocorrectionDisabled().textInputAutocapitalization(.never)
-            Button("Выдать галочку"){act("admin/verify",["channel":channel,"enabled":"true"])}.disabled(!channel.hasPrefix("!"))
-            Button("Снять галочку",role:.destructive){act("admin/verify",["channel":channel,"enabled":"false"])}.disabled(!channel.hasPrefix("!"))
+        Section("Верификация") {
+            TextField("Номер или !канал",text:$channel).autocorrectionDisabled().textInputAutocapitalization(.never)
+            Button("Выдать галочку"){act("admin/verify",["channel":compactPhone(channel),"enabled":"true"])}.disabled(channel.isEmpty)
+            Button("Снять галочку",role:.destructive){act("admin/verify",["channel":compactPhone(channel),"enabled":"false"])}.disabled(channel.isEmpty)
         }
         Section("Уникальные имена") {
             TextField("Номер или !канал",text:$target).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Имя без @",text:$handle).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Назначить имя"){act("admin/username",["target":target,"handle":handle])}.disabled(target.isEmpty || handle.isEmpty)
+            Button("Назначить имя"){act("admin/username",["target":compactPhone(target),"handle":handle])}.disabled(target.isEmpty || handle.isEmpty)
             Button("Освободить имя",role:.destructive){revoke=true}.disabled(target.isEmpty)
                 .confirmationDialog("Освободить имя для "+target+"?",isPresented:$revoke,titleVisibility:.visible) {
-                    Button("Освободить",role:.destructive){act("admin/username",["target":target,"handle":""])}
+                    Button("Освободить",role:.destructive){act("admin/username",["target":compactPhone(target),"handle":""])}
                 }
         }
     }

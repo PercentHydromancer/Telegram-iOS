@@ -10,6 +10,7 @@ func groupedDigits(_ value:String)->String {
 }
 
 func displayPhone(_ number:String)->String {
+    if number=="+888888" {return "+888 888"}
     guard let code=["+888","+380","+7"].first(where:{number.hasPrefix($0) && number.count==$0.count+8}),
           number.dropFirst().allSatisfy({$0.isNumber}) else{return number}
     return code+" "+groupedDigits(String(number.suffix(8)))

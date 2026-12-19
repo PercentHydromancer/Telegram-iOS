@@ -70,8 +70,10 @@ func portraitImage(_ raw:String?)->UIImage? {
 
 @available(iOS 16.0,*)
 struct ProfileDetails:View {
+    @State private var info=false
     let person:DwelProfile
     @Binding var gifts:Bool
+    let api:DwelAPI
     @State private var qr=false
     private func field(_ label:String,_ value:String)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -93,6 +95,7 @@ struct ProfileDetails:View {
                 ZoomPortrait(person:person)
                 HStack {
                     Text(person.display).font(.system(size:27,weight:.semibold))
+                    if person.verified==true {BadgeMark()}
                     StatusMark(emoji:person.emoji)
                 }
                 if person.stars != nil || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
@@ -100,7 +103,7 @@ struct ProfileDetails:View {
                 }
                 if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(.blue)}
                 if let stars=person.stars {
-                    Button {withAnimation{gifts=true}} label:{
+                    NavigationLink {StarWallet(api:api)} label:{
                         HStack(spacing:6) {
                             Text("Баланс")
                             bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
@@ -115,7 +118,10 @@ struct ProfileDetails:View {
             Section("Канал"){Label(String(channel.dropFirst()),systemImage:"megaphone.fill").textSelection(.enabled)}
         }
         Section {
-            field("мобильный",displayPhone(person.number))
+            Button {info=true} label:{field("мобильный",displayPhone(person.number))}.buttonStyle(.plain)
+                .alert(displayPhone(person.number),isPresented:$info){Button("Готово",role:.cancel){}} message:{
+                    Text(person.number=="+888888" ? "Уникальный номер разработчика DwelGram. Выдан внутри DwelGram без покупки на Fragment." : "Внутренний номер DwelGram. Для звонков по мобильной сети не используется.")
+                }
             if let uid=person.uid {
                 HStack {
                     field("ID DwelGram",String(uid))

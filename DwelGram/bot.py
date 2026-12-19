@@ -6,8 +6,7 @@ import time
 import httpx
 
 PREFIXES = ("+7", "+380", "+888")
-HOME = ("Привет! 👋 Добро пожаловать в DwelGram. Выбери раздел.",
-        [[("📱 Номера", "numbers")], [("💙 Донат", "donate"), ("⭐ Звёзды", "stars")]])
+HOME = ("Привет! Это DwelGram. Выберите раздел.",[[("💙 Донат","donate"),("⭐ Звёзды","stars")],[("Номера","numbers"),("Настройки","settings")]])
 BACK = [[("‹ В меню", "home")]]
 
 
@@ -24,6 +23,7 @@ def connect():
     CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY, salt BLOB, verifier BLOB);
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, account TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS devprompt(owner BIGINT PRIMARY KEY, expires BIGINT);
     CREATE TABLE IF NOT EXISTS approvals(
       ticket TEXT PRIMARY KEY, account TEXT, expires INTEGER, approved INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS collectibles(
@@ -64,6 +64,8 @@ def connect():
 
 
 def screen(db, owner, action):
+    if action=="settings":
+        return f"Настройки DwelGram · ваш Telegram ID {owner}", [[("Разработчик","dev")]]+BACK
     if action == "numbers":
         return ("Выбери внутренний номер DwelGram. Он работает только внутри приложения.",
                 [[(p if p != "+888" else "+888 · Анонимный", p)] for p in PREFIXES] + BACK)
@@ -108,6 +110,36 @@ def handle(db, update):
         if query["from"]["id"] != chat["id"]:
             return
         telegram("answerCallbackQuery", callback_query_id=query["id"])
+    owner=chat["id"]
+    if query.get("data")=="dev":
+        if str(owner)!=os.getenv("DWEL_ADMIN_ID") or not os.getenv("DWEL_DEV_PASSWORD"):
+            telegram("sendMessage",chat_id=owner,text="Доступ только для владельца DwelGram.")
+            return
+        with db:
+            db.execute("DELETE FROM devprompt WHERE owner=?",(owner,))
+            db.execute("INSERT INTO devprompt VALUES(?,?)",(owner,int(time.time())+120))
+        telegram("sendMessage",chat_id=owner,text="Введите отдельный пароль разработчика DwelGram. Не отправляйте коды или пароль Telegram.")
+        return
+    if not query and str(owner)==os.getenv("DWEL_ADMIN_ID") and not msg.get("text","").startswith("/"):
+        with db:
+            pending=db.execute("DELETE FROM devprompt WHERE owner=? AND expires>? RETURNING owner",(owner,int(time.time()))).fetchone()
+        if pending:
+            try: telegram("deleteMessage",chat_id=owner,message_id=msg["message_id"])
+            except Exception: pass
+            pin=os.getenv("DWEL_DEV_PASSWORD","")
+            if not pin or not secrets.compare_digest(pin.encode(),msg.get("text","").encode()):
+                telegram("sendMessage",chat_id=owner,text="Пароль не подходит.")
+                return
+            with db:
+                if db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?)",("+888888",owner,"dev")).rowcount:
+                    db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",("+888888","+888888",99999999,int(time.time())))
+                if not db.execute("SELECT 1 FROM accounts WHERE id=? AND owner=?",("+888888",owner)).fetchone():
+                    raise RuntimeError("Owner changed")
+            url=os.getenv("DWEL_IPA_URL","")
+            text="Номер разработчика +888 888. Подтвердите вход в этом чате."
+            if url.startswith("https://"):text+="\nСкачать IPA · "+url
+            telegram("sendMessage",chat_id=owner,text=text,protect_content=True)
+            return
     if query.get("data","").startswith("allow:"):
         with db:
             changed = db.execute("""UPDATE approvals SET approved=1

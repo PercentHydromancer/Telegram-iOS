@@ -50,7 +50,7 @@ class DwelTest(unittest.TestCase):
     def test_menu(self):
         bot.handle(self.db, {"message":{"text":"/start","chat":{"id":10,"type":"private"}}})
         rows = self.telegram.call_args.kwargs["reply_markup"]["inline_keyboard"]
-        self.assertEqual([b["callback_data"] for row in rows for b in row],["numbers","donate","stars"])
+        self.assertEqual([b["callback_data"] for row in rows for b in row],["donate","stars","numbers","settings"])
         for prefix in bot.PREFIXES:
             n = self.number(10,prefix)
             self.assertRegex(n, re.escape(prefix)+r"[0-9]{8}$")
@@ -87,7 +87,7 @@ class DwelTest(unittest.TestCase):
         n = self.number(12345)
         with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
             mine = self.client.get("/profile",headers=admin).json()
-            gift = dict(gifts=[],uid=mine["uid"],serial=mine["serial"],animation=mine["animation"])
+            gift = dict(verified=False,gifts=[],uid=mine["uid"],serial=mine["serial"],animation=mine["animation"])
             self.assertTrue(gift["serial"])
             self.assertEqual(mine,
                              dict(**gift,stars=0,number=n,title="Разработчик",canAdmin=True))
@@ -475,3 +475,31 @@ class DwelTest(unittest.TestCase):
         info=post("gifts/info",b,ref=item["body"].split("/")[-1]).json()
         self.assertTrue(info["mine"])
         self.assertEqual(info["variant"],"Strawberry")
+
+    @patch.dict(os.environ,BOT_TOKEN="test-only",DWEL_ADMIN_ID="10",DWEL_DEV_PASSWORD="test-only-password",DWEL_NATIVE_ONLY="1")
+    def test_owner_access(self):
+        def event(owner,action):
+            msg=dict(chat=dict(id=owner,type="private"),message_id=1,text=action)
+            if action=="dev":
+                update={"callback_query":{"data":action,"id":"x","from":{"id":owner},"message":msg}}
+            else:update={"message":msg}
+            return self.client.post("/telegram/update",json=update,headers={"X-Telegram-Bot-Api-Secret-Token":server.webhook_secret()})
+        self.assertEqual(self.client.post("/telegram/update",json={}).status_code,403)
+        event(11,"dev")
+        event(11,"test-only-password")
+        self.assertFalse(self.db.execute("SELECT id FROM accounts WHERE prefix='dev'").fetchone())
+        for _ in range(2):
+            event(10,"dev")
+            event(10,"test-only-password")
+        n="+888888"
+        pending=self.ticket(10,n)
+        self.allow(10)
+        token=self.client.post("/login",json=dict(number=n,ticket=pending)).json()["token"]
+        h={"Authorization":"Bearer "+token}
+        profile=self.client.get("/profile",headers=h).json()
+        self.assertTrue(profile["canAdmin"])
+        self.assertEqual(profile["stars"],99999999)
+        other=self.number(11)
+        self.assertEqual(self.client.post("/stars/send",headers=h,json=dict(number=other,amount=10)).status_code,200)
+        self.assertEqual(self.client.get("/stars/history",headers=h).json()[0]["amount"],-10)
+        self.assertEqual(self.client.post("/admin/verify",headers=h,json=dict(channel=other,enabled=True)).status_code,200)

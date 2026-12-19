@@ -5,6 +5,7 @@ struct GiftPreview: View {
     let mode:String
     let sample=String(repeating:"0",count:32)
     func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
+        if path=="stars/history" {return Data("[]".utf8)}
         if path=="bots/app" {return Data("{\"url\":\"https://dwelgram-mobile-api.onrender.com/mini\"}".utf8)}
         if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0}".utf8)}
         let items:[[String:Any]]=StoreGift.collections.prefix(12).enumerated().map { i,g in
@@ -16,6 +17,7 @@ struct GiftPreview: View {
     var body:some View {
         NavigationStack {
             switch mode {
+            case "-DwelSamplestars":StarWallet(api:data)
             case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:nil)
             case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
             case "-DwelSamplemini","-DwelSampleconfirm":

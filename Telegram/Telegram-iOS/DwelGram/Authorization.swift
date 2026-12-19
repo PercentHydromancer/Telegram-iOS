@@ -33,17 +33,14 @@ struct WelcomeTour: UIViewControllerRepresentable {
 
 @available(iOS 16.0, *)
 struct AuthorizationFlow: View {
-    @Binding var registering: Bool
-    @Binding var prefix: String
-    @Binding var number: String
-    @Binding var password: String
-    @Binding var confirmation: String
-    @Binding var error: String
-    let lookup: (String) async throws -> Bool
-    let issue: (String) async throws -> [String:String]
-    let submit: (String,String,String) -> Void
-    @State private var showBot = false
-    @State private var reservation = [String:String]()
+    @Binding var prefix:String
+    @Binding var number:String
+    @Binding var error:String
+    let api:DwelAPI
+    let submit:(String,String,String)->Void
+    @State private var username=""
+    @State private var ticket=""
+    @State private var registering=false
     @State private var checking = false
     @State private var name = ""
     @State private var photo: PhotosPickerItem?
@@ -61,8 +58,7 @@ struct AuthorizationFlow: View {
     }
 
     private func go(_ step: Int) {
-        password = ""
-        confirmation = ""
+
         error = ""
         withAnimation(.easeInOut(duration: 0.23)) { page = step }
     }
@@ -87,7 +83,8 @@ struct AuthorizationFlow: View {
                 Divider().frame(height: 28)
                     TextField("Номер",text:Binding(get:{groupedDigits(digits)},set:{raw in
                             var value = raw.filter { $0.isASCII && $0.isNumber }
-                            if let code = prefixes.first(where: { value.count == $0.count + 7 && value.hasPrefix($0.dropFirst()) }) {
+                            if raw.hasPrefix("+") && value=="888888" {prefix="+888";value="888"}
+                            else if let code = prefixes.first(where: { value.count == $0.count + 7 && value.hasPrefix($0.dropFirst()) }) {
                                 prefix = code
                                 value = String(value.suffix(8))
                             }
@@ -99,20 +96,11 @@ struct AuthorizationFlow: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(uiColor: .separator), lineWidth: 0.6))
     }
 
-    private var credentials: some View {
-        VStack(spacing: 0) {
-            SecureField("Пароль DwelGram", text: $password)
-                .textContentType(registering ? .newPassword : .password)
-                .padding(.horizontal).frame(height: 56)
-            if registering {
-                Divider()
-                SecureField("Повтори пароль", text: $confirmation).textContentType(.newPassword)
-                    .padding(.horizontal).frame(height: 56)
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(uiColor: .separator), lineWidth: 0.6))
+    @ViewBuilder private var telegram:some View {
+        if let url=URL(string:"https://t.me/"+username),!username.isEmpty {
+            Link("Открыть бота в Telegram",destination:url)
+        } else {Text("Бот пока не подключён").foregroundStyle(.secondary)}
     }
-
     var body: some View {
         if page == 0 {
             WelcomeTour { go(1) }.ignoresSafeArea()
@@ -127,22 +115,13 @@ struct AuthorizationFlow: View {
                     VStack(spacing: 18) {
                         DwelMotion(name: page == 1 ? "IntroPhone" : "IntroPassword")
                             .id(page).frame(width: 100, height: 100).clipped()
-                        Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Введите пароль"))
+                        Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Подтвердите вход"))
                             .font(.system(size: 28, weight: .bold))
-                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + displayPhone(number)))
+                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя, при желании добавьте фото и подтвердите вход в боте Telegram." : "Подтвердите вход в боте Telegram для " + displayPhone(number)))
                             .multilineTextAlignment(.center).frame(maxWidth: 290)
                         if page == 1 {
                             phone.padding(.top, 12)
-                            Button("Открыть бота DwelGram") { showBot = true }
-                                .sheet(isPresented: $showBot) {
-                                    NumberBot(issue: issue) { code, result in
-                                        reservation = result
-                                        prefix = code
-                                        digits = String((result["number"] ?? "").suffix(8))
-                                        error = ""
-                                        showBot = false
-                                    }
-                                }
+                            telegram
                         } else {
                             if registering {
                                 PhotosPicker(selection: $photo, matching: .images) {
@@ -160,7 +139,7 @@ struct AuthorizationFlow: View {
                                 }
                                 TextField("Имя",text: $name).textFieldStyle(.roundedBorder)
                             }
-                            credentials
+                            telegram
                             Text("Тестовый сервер. При перезапуске данные могут исчезнуть.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
                     }.frame(maxWidth: 382).padding(.horizontal,24).padding(.top,34).frame(maxWidth: .infinity)
@@ -172,24 +151,23 @@ struct AuthorizationFlow: View {
                         Task { @MainActor in
                             defer { checking = false }
                             do {
-                                let exists = try await lookup(number)
-                                guard exists || reservation["number"] == number else {
-                                    error = "Получите номер у бота на этом устройстве."
-                                    return
-                                }
-                                registering = !exists
+                                let data=try await api("approve",["number":number])
+                                let result=try JSONDecoder().decode([String:String].self,from:data)
+                                ticket=result["ticket"] ?? ""
+                                registering=result["fresh"]=="1"
                                 go(2)
                             } catch { self.error = error.localizedDescription }
                         }
-                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",reservation["proof"] ?? "") }
+                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",ticket) }
                 } label: {
                     Text(page == 1 ? "Продолжить" : (registering ? "Зарегистрироваться" : "Войти"))
                         .font(.headline).frame(maxWidth: 382).frame(height: 50)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .disabled(page == 1 ? digits.count != 8 :
-                    (password.count < 12 || password.count > 128 || (registering && (password != confirmation || name.count > 64 || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))))
+                .disabled(page==1 ? (digits.count != 8 && !(prefix=="+888" && digits=="888")) : (registering && (name.count>64 || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)))
                 .padding(.horizontal,24).padding(.bottom,14)
+            }.task {
+                if let data=try? await api("telegram/status",nil),let info=try? JSONDecoder().decode([String:String].self,from:data){username=info["username"] ?? ""}
             }.disabled(checking).overlay { if checking { ProgressView() } }
         }
     }
