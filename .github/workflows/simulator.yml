@@ -1,0 +1,46 @@
+name: DwelGram iPhone screenshot
+on:
+  push:
+    branches: [dwelgram]
+    paths: ['.github/workflows/simulator.yml']
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Telegram/Telegram-iOS
+            submodules/AvatarPlaceholderColors
+            submodules/lottie-ios
+            submodules/Display
+            submodules/TelegramUI/Resources
+            DwelGram
+      - run: |
+          set -eu
+          id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if ".iOS-" in r for d in ds if d["name"].startswith("iPhone") and "SE" not in d["name"]))')
+          xcrun simctl boot "$id"
+          sed -e 's/--sdk iphoneos/--sdk iphonesimulator/g' -e 's/^target=arm64-apple-ios16.0$/target=arm64-apple-ios16.0-simulator/' -e 's/"iPhoneOS"/"iPhoneSimulator"/' -e '/^dest=/,$d' DwelGram/ipa.sh > "$RUNNER_TEMP/sim.sh"
+          source "$RUNNER_TEMP/sim.sh"
+          codesign --force --sign - "$app"
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" "$app"
+          xcrun simctl launch "$id" org.dwelgram.mobile -AppleLanguages '(ru)' -AppleLocale ru_RU
+          sleep 6
+          for mode in light dark; do
+            xcrun simctl ui "$id" appearance "$mode"
+            sleep 2
+            xcrun simctl io "$id" screenshot "$mode.png"
+            sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
+            base64 -i "$RUNNER_TEMP/$mode.png" -b 4000 | sed "s/^/SCREEN-$mode-/"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DwelGram-screens
+          path: |
+            light.png
+            dark.png
