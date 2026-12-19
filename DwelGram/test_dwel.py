@@ -186,6 +186,7 @@ class DwelTest(unittest.TestCase):
     @patch.dict(os.environ,DWEL_NATIVE_ONLY="1")
     def test_native(self):
         data=dict(prefix="+888",password="test-only-secret-1234")
+        data.update(self.client.post("/bot/number",json={"prefix":"+888"}).json(),name="Имя")
         account=self.client.post("/register",json=data).json()
         n=account["number"]
         self.assertRegex(n,r"^\+888[0-9]{8}$")
@@ -201,9 +202,10 @@ class DwelTest(unittest.TestCase):
 
     def test_unified_registration(self):
         for prefix in ("+7","+380","+888"):
-            phone = {"number":prefix+"12345678"}
+            reserved = self.client.post("/bot/number",json={"prefix":prefix}).json()
+            phone = {"number":reserved["number"]}
             self.assertEqual(self.client.post("/lookup",json=phone).json(),{"exists":False})
-            data = dict(phone,prefix=prefix,name=" Анна ",password="test-only-secret-1234")
+            data = dict(reserved,prefix=prefix,name=" Анна ",password="test-only-secret-1234")
             result = self.client.post("/register",json=data).json()
             self.assertEqual(result["number"],phone["number"])
             auth={"Authorization":"Bearer "+result["token"]}
@@ -211,10 +213,19 @@ class DwelTest(unittest.TestCase):
             self.assertEqual((profile["name"],profile["stars"]),("Анна",0))
             self.assertEqual(self.client.post("/lookup",json=phone).json(),{"exists":True})
             self.assertEqual(self.client.post("/signin",json=dict(phone,password=data["password"])).status_code,200)
-        self.assertEqual(self.client.post("/register",json=data).status_code,409)
+        self.assertEqual(self.client.post("/register",json=data).status_code,403)
         self.telegram.assert_not_called()
 
     def test_invalid_profile(self):
-        data = dict(number="+712345678",prefix="+7",name="Анна",password="test-only-secret-1234")
+        data = dict(proof="a"*43,number="+712345678",prefix="+7",name="Анна",password="test-only-secret-1234")
         for change in (dict(prefix="+380"),dict(name=" "),dict(avatar="bad")):
             self.assertEqual(self.client.post("/register",json=data|change).status_code,422)
+
+    def test_only_bot_can_issue(self):
+        choice = self.client.post("/bot/number",json={"prefix":"+7"}).json()
+        data = dict(choice,prefix="+7",name="Имя",password="test-only-secret-1234")
+        self.assertEqual(self.client.post("/register",json=data|{"proof":"x"*43}).status_code,403)
+        with self.db:
+            self.db.execute("UPDATE reservations SET expires=0")
+        self.assertEqual(self.client.post("/register",json=data).status_code,403)
+        self.assertEqual(self.client.post("/lookup",json={"number":choice["number"]}).json(),{"exists":False})

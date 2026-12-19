@@ -246,7 +246,7 @@ def award(data: Award, authorization: str = Header("")):
         actor = identity(db,authorization)
         if not is_admin(db,actor):
             raise HTTPException(403)
-        if data.gift not in (None,"Сердце","Роза","Мишка") or not (data.stars or data.gift):
+        if data.gift not in (None,"Сердце","Роза","Мишка","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда") or not (data.stars or data.gift):
             raise HTTPException(422)
         if not db.execute("SELECT 1 FROM accounts WHERE id=?", (data.number,)).fetchone():
             raise HTTPException(404)
@@ -303,7 +303,8 @@ derivations = BoundedSemaphore(2)
 
 
 class Signup(BaseModel):
-    number: str | None = Field(default=None,pattern=r"^\+(7|380|888)[0-9]{8}$")
+    proof: str = Field(min_length=32,max_length=128)
+    number: str = Field(pattern=r"^\+(7|380|888)[0-9]{8}$")
     name: str = Field(default="",max_length=64)
     avatar: str = Field(default="",max_length=400000)
     prefix: Literal["+7","+380","+888"]
@@ -346,6 +347,17 @@ def health():
     return {"service":"DwelGram","temporary":os.getenv("DWEL_TEMPORARY")=="1"}
 
 
+class BotChoice(BaseModel):
+    prefix: Literal["+7","+380","+888"]
+
+
+@app.post("/bot/number")
+def issue_number(data: BotChoice, request: Request):
+    limit_auth(request,"number",10)
+    with closing(bot.connect()) as db, db:
+        return bot.reserve(db,data.prefix)
+
+
 @app.post("/lookup")
 def lookup(data: Number, request: Request):
     limit_auth(request,"lookup",20)
@@ -368,15 +380,15 @@ def register(data: Signup, request: Request):
     salt = secrets.token_bytes(16)
     verifier = password_hash(data.password,salt)
     with closing(bot.connect()) as db, db:
-        for _ in range(10):
-            number = data.number or data.prefix + str(10000000 + secrets.randbelow(90000000))
-            if db.execute("INSERT OR IGNORE INTO accounts VALUES(?,NULL,?)",(number,data.prefix)).rowcount:
-                db.execute("INSERT INTO credentials VALUES(?,?,?)",(number,salt,verifier))
-                db.execute("INSERT INTO identities VALUES(?,?,?)",(number,data.name.strip(),data.avatar))
-                return native_session(db,number)
-            if data.number:
-                raise HTTPException(409)
-        raise HTTPException(503)
+        number = data.number
+        if not db.execute("DELETE FROM reservations WHERE number=? AND proof=? AND expires>?",
+                          (number,digest(data.proof),int(time.time()))).rowcount:
+            raise HTTPException(403)
+        if not db.execute("INSERT OR IGNORE INTO accounts VALUES(?,NULL,?)",(number,data.prefix)).rowcount:
+            raise HTTPException(409)
+        db.execute("INSERT INTO credentials VALUES(?,?,?)",(number,salt,verifier))
+        db.execute("INSERT INTO identities VALUES(?,?,?)",(number,data.name.strip(),data.avatar))
+        return native_session(db,number)
 
 
 @app.post("/signin")

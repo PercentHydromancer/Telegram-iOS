@@ -1,3 +1,4 @@
+import hashlib
 import os
 import secrets
 import sqlite3
@@ -18,6 +19,7 @@ def connect():
     db.executescript("""
     CREATE TABLE IF NOT EXISTS accounts(
       id TEXT PRIMARY KEY, owner INTEGER, prefix TEXT, UNIQUE(owner,prefix));
+    CREATE TABLE IF NOT EXISTS reservations(number TEXT PRIMARY KEY, proof TEXT NOT NULL, expires BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS identities(account TEXT PRIMARY KEY REFERENCES accounts(id), name TEXT, avatar TEXT);
     CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY, salt BLOB, verifier BLOB);
     CREATE TABLE IF NOT EXISTS sessions(
@@ -118,3 +120,17 @@ if __name__ == "__main__":
         except Exception as error:
             print("Ошибка бота", type(error).__name__, flush=True)
             time.sleep(3)
+
+
+def reserve(db,prefix):
+    now = int(time.time())
+    db.execute("DELETE FROM reservations WHERE expires<=?",(now,))
+    for _ in range(16):
+        number = prefix + str(secrets.randbelow(90000000)+10000000)
+        if db.execute("SELECT 1 FROM accounts WHERE id=?",(number,)).fetchone():
+            continue
+        proof = secrets.token_urlsafe(32)
+        if db.execute("INSERT OR IGNORE INTO reservations VALUES(?,?,?)",
+                      (number,hashlib.sha256(proof.encode()).hexdigest(),now+1800)).rowcount:
+            return dict(number=number,proof=proof)
+    raise RuntimeError("Number pool busy")
