@@ -136,6 +136,7 @@ struct ThreadScreen: View {
                     if let id { reader.scrollTo(id, anchor: .bottom) }
                 }
                 .refreshable { await load() }
+                .background(ChatWallpaper())
             }
             if !feedback.isEmpty { Text(feedback).font(.caption).foregroundColor(.red) }
             if editing != nil {
@@ -151,10 +152,10 @@ struct ThreadScreen: View {
                     }
                 }
                 TextField("Сообщение", text: $draft, axis: .vertical)
-                    .lineLimit(1...5).textFieldStyle(.roundedBorder)
+                    .lineLimit(1...5).padding(.horizontal,14).padding(.vertical,9).background(Color(uiColor:.systemBackground),in:Capsule())
                 Button { submit() } label: {
                     Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill").font(.title)
-                }.disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.font(.title2).disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
         .background(Color(uiColor: .systemGroupedBackground))

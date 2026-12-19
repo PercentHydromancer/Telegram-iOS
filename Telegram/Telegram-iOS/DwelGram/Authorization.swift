@@ -40,7 +40,10 @@ struct AuthorizationFlow: View {
     @Binding var confirmation: String
     @Binding var error: String
     let lookup: (String) async throws -> Bool
-    let submit: (String,String) -> Void
+    let issue: (String) async throws -> [String:String]
+    let submit: (String,String,String) -> Void
+    @State private var showBot = false
+    @State private var reservation = [String:String]()
     @State private var checking = false
     @State private var name = ""
     @State private var photo: PhotosPickerItem?
@@ -92,10 +95,6 @@ struct AuthorizationFlow: View {
                             }
                             digits = String(value.prefix(8))
                         }
-                Button {
-                    digits = String(Int.random(in: 10000000...99999999))
-                } label: { Image(systemName: "dice") }
-                .accessibilityLabel("Подобрать случайный номер")
             }.padding(.horizontal, 12).frame(height: 56)
         }
         .font(.system(size: 20))
@@ -132,10 +131,20 @@ struct AuthorizationFlow: View {
                             .id(page).frame(width: 100, height: 100).clipped()
                         Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Введите пароль"))
                             .font(.system(size: 28, weight: .bold))
-                        Text(page == 1 ? "Введите номер DwelGram или нажмите на кубик для случайного номера." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + number))
+                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + number))
                             .multilineTextAlignment(.center).frame(maxWidth: 290)
                         if page == 1 {
                             phone.padding(.top, 12)
+                            Button("Открыть бота DwelGram") { showBot = true }
+                                .sheet(isPresented: $showBot) {
+                                    NumberBot(issue: issue) { code, result in
+                                        reservation = result
+                                        prefix = code
+                                        digits = String((result["number"] ?? "").suffix(8))
+                                        error = ""
+                                        showBot = false
+                                    }
+                                }
                         } else {
                             if registering {
                                 PhotosPicker(selection: $photo, matching: .images) {
@@ -173,11 +182,15 @@ struct AuthorizationFlow: View {
                             defer { checking = false }
                             do {
                                 let exists = try await lookup(number)
+                                guard exists || reservation["number"] == number else {
+                                    error = "Получите номер у бота на этом устройстве."
+                                    return
+                                }
                                 registering = !exists
                                 go(2)
                             } catch { self.error = error.localizedDescription }
                         }
-                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "") }
+                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",reservation["proof"] ?? "") }
                 } label: {
                     Text(page == 1 ? "Продолжить" : (registering ? "Зарегистрироваться" : "Войти"))
                         .font(.headline).frame(maxWidth: 382).frame(height: 50)

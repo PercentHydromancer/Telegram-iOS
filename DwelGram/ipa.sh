@@ -12,6 +12,7 @@ sed -e '/^import TelegramCore/d' -e '/^public let avatarPlaceholderGrayscaleColo
 xcrun clang -isysroot "$sdk" -target "$target" -DDWELGRAM=1 -c "$src/main.m" -o "$out/main.o"
 intro=submodules/RMIntro
 cp "$src"/Resources/intro/*.png "$app/"
+cp DwelGram/Assets/*.png "$app/"
 flags=(-isysroot "$sdk" -target "$target" -DDWEL_STANDALONE -I"$intro/PublicHeaders/RMIntro" -Wno-deprecated-declarations)
 while IFS= read -r dir; do flags+=("-I$dir"); done < <(find "$intro/Sources" -type d)
 mkdir -p "$out/native"

@@ -128,7 +128,7 @@ struct ProfileCard: View {
                         TextField("Количество звёзд", text: $amount).keyboardType(.numberPad)
                         Picker("Обычный подарок", selection: $gift) {
                             Text("Без подарка").tag("")
-                            ForEach(["Роза", "Мишка", "Сердце"], id: \.self) { Text($0) }
+                            ForEach(["Роза","Мишка","Сердце","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда"], id: \.self) { Text($0) }
                         }
                         Button("Выдать") {
                             var fields = ["number":target.isEmpty ? profile.number : target,
@@ -226,7 +226,7 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
-            let reasons = [403:"Нет прав.", 409:"Номер или имя уже заняты.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
+            let reasons = [403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Повтори попытку немного позже."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
@@ -297,9 +297,12 @@ struct Messenger: View {
             let data = try await request("lookup",["number":value])
             guard let exists = try JSONDecoder().decode([String:Bool].self,from:data)["exists"] else { throw URLError(.cannotParseResponse) }
             return exists
-        }) { name, avatar in
+        }, issue: { code in
+            let data = try await request("bot/number", ["prefix":code])
+            return try JSONDecoder().decode([String:String].self,from:data)
+        }) { name, avatar, proof in
                     run {
-                        let fields = registering ? ["prefix":prefix,"password":password,"number":number,"name":name,"avatar":avatar] :
+                        let fields = registering ? ["prefix":prefix,"password":password,"number":number,"name":name,"avatar":avatar,"proof":proof] :
                             ["number":number,"password":password]
                         let data = try await request(registering ? "register" : "signin", fields)
                         let result = try JSONDecoder().decode([String:String].self, from: data)
