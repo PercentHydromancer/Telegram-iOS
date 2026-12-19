@@ -74,9 +74,14 @@ jobs:
           for mode in contacts calls dialogs settings edit birthday profile status market options shop gift bot mini confirm; do
             xcrun simctl terminate "$id" org.dwelgram.mobile
             xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
-            sleep 3
-            xcrun simctl io "$id" screenshot "$mode.png"
-            sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
+            # A slow cold launch can briefly show just the simulator status bar.
+            for delay in 4 3 6; do
+              sleep "$delay"
+              xcrun simctl io "$id" screenshot "$mode.png"
+              sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
+              if [ "$(stat -f %z "$RUNNER_TEMP/$mode.png")" -gt 30000 ]; then break; fi
+            done
+            test "$(stat -f %z "$RUNNER_TEMP/$mode.png")" -gt 30000 || { echo "Empty capture: $mode"; exit 1; }
             base64 -i "$RUNNER_TEMP/$mode.png" -b 4000 | sed "s/^/SCREEN-$mode-/"
           done
       - uses: actions/upload-artifact@v4
