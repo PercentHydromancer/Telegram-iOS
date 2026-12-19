@@ -1,4 +1,6 @@
 import base64
+import json
+from pathlib import Path
 import re
 from urllib.parse import urlsplit
 from fastapi.responses import HTMLResponse
@@ -178,7 +180,9 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
         rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM voices WHERE message=messages.id) AS INTEGER) AS voice,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo,
             (SELECT original FROM quotes WHERE message=messages.id) AS quoted,
             (SELECT m.body FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS excerpt,
-            (SELECT m.sender FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS author
+            (SELECT m.sender FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS author,
+            (SELECT kind FROM deliveries WHERE message=messages.id) AS delivery,
+            (SELECT name FROM identities WHERE account=messages.sender) AS giver
             FROM messages WHERE {VISIBLE}
             AND (CAST(:number AS TEXT) IS NULL OR {DIALOG}=:number) AND (CAST(:before AS BIGINT) IS NULL OR id<:before)
             ORDER BY id DESC LIMIT 100""",params).fetchall()
@@ -212,7 +216,7 @@ def change(data: Change, authorization: str = Header("")):
         if data.body is None:
             action = db.execute("DELETE FROM messages WHERE id=? AND sender=?", (data.id,user))
         elif data.body.strip():
-            action = db.execute("UPDATE messages SET body=? WHERE id=? AND sender=?",
+            action = db.execute("UPDATE messages SET body=? WHERE id=? AND sender=? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE message=messages.id)",
                                 (data.body,data.id,user))
         else:
             raise HTTPException(422)
@@ -310,7 +314,7 @@ def award(data: Award, authorization: str = Header("")):
         actor = identity(db,authorization)
         if not is_admin(db,actor):
             raise HTTPException(403)
-        if data.gift not in (None,"Сердце","Роза","Мишка","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда") or not (data.stars or data.gift):
+        if (data.gift is not None and data.gift not in PRICES) or not (data.stars or data.gift):
             raise HTTPException(422)
         if not db.execute("SELECT 1 FROM accounts WHERE id=?", (data.number,)).fetchone():
             raise HTTPException(404)
@@ -562,7 +566,7 @@ def upgrade(data: Upgrade, authorization: str = Header("")):
             AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) ORDER BY id LIMIT 1""",(user,data.gift,data.serial)).fetchone()
         if not item or not db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=?",(item[0],user)).rowcount:
             raise HTTPException(409)
-        if not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],secrets.choice(["Янтарь","Лазурь","Аметист","Изумруд"]))).rowcount:
+        if not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],backdrop(data.gift))).rowcount:
             raise HTTPException(409)
         return {"serial":item[0]}
 
@@ -595,7 +599,7 @@ def transfer(data: Transfer, authorization: str = Header("")):
             db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(user,user,credit[0],int(time.time())))
         if not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=? AND EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id)=? RETURNING id",(data.number,row[0],user,bool(data.serial))).fetchone():
             raise HTTPException(409)
-        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(user,data.number,gift_text(db,row[0],row[1]),int(time.time())))
+        deliver(db,user,data.number,gift_text(db,row[0],row[1]),"transfer" if data.serial else "gift")
     return {"ok":True}
 
 
@@ -930,6 +934,11 @@ def gift_code(db,serial):
     return row[0]
 
 
+def deliver(db,sender,receiver,body,kind):
+    message=db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?) RETURNING id",(sender,receiver,body,int(time.time()))).fetchone()[0]
+    db.execute("INSERT INTO deliveries VALUES(?,?)",(message,kind))
+
+
 def gift_text(db,serial,name):
     return f"🎁 {name} #{serial}\nhttps://dwelgram-mobile-api.onrender.com/g/{gift_code(db,serial)}"
 
@@ -965,7 +974,7 @@ def settle(db,buyer,ref,amount=None,owner=None,ticket=None,recipient=None):
         db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,account,delta,int(time.time())))
     text=gift_text(db,serial,old[1])
     for sender,receiver,body in [(buyer,target,text),(seller,seller,f"Продано за {price} ⭐\n"+text)]:
-        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(sender,receiver,body,int(time.time())))
+        deliver(db,sender,receiver,body,"sale" if sender==seller else "purchase")
     return {"ok":True,"serial":serial,"code":gift_code(db,serial)}
 
 
@@ -1025,6 +1034,15 @@ def decide(data:Decision,authorization:str=Header("")):
 
 
 PRICES={"Сердце":15,"Мишка":15,"Подарок":25,"Роза":25,"Торт":50,"Букет":50,"Ракета":50,"Кубок":100,"Кольцо":100,"Бриллиант":100,"Шампанское":50,"Звезда":50}
+CATALOG=json.loads(Path(__file__).with_name("Gifts.json").read_text())
+PRICES.update({g["name"]:g["price"] for g in CATALOG["gifts"]})
+
+
+def backdrop(name):
+    if name=="Ginger Cookie":return "Strawberry"
+    if name=="Happy Brownie":return "Deep Cyan"
+    return secrets.choice(list(CATALOG["colors"]))
+
 
 
 class StoreOrder(Number):
@@ -1047,7 +1065,7 @@ def buy_gift(data:StoreOrder,authorization:str=Header("")):
         db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,buyer,-price,now))
         serial=db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,0,?,?) RETURNING id",(buyer,data.number,data.gift,now)).fetchone()[0]
         db.execute("INSERT INTO storeorders VALUES(?,?,?)",(buyer,data.receipt,serial))
-        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(buyer,data.number,gift_text(db,serial,data.gift),now))
+        deliver(db,buyer,data.number,gift_text(db,serial,data.gift),"gift")
         return {"serial":serial,"code":gift_code(db,serial)}
 
 

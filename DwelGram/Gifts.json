@@ -1,0 +1,1666 @@
+{
+ "gifts": [
+  {
+   "key": "5170145012310081615",
+   "name": "Сердце",
+   "price": 15
+  },
+  {
+   "key": "5170233102089322756",
+   "name": "Мишка",
+   "price": 15
+  },
+  {
+   "key": "5170250947678437525",
+   "name": "Подарок",
+   "price": 25
+  },
+  {
+   "key": "5168103777563050263",
+   "name": "Роза",
+   "price": 25
+  },
+  {
+   "key": "5170144170496491616",
+   "name": "Торт",
+   "price": 50
+  },
+  {
+   "key": "5170314324215857265",
+   "name": "Букет",
+   "price": 50
+  },
+  {
+   "key": "5170564780938756245",
+   "name": "Ракета",
+   "price": 50
+  },
+  {
+   "key": "5168043875654172773",
+   "name": "Кубок",
+   "price": 100
+  },
+  {
+   "key": "5170690322832818290",
+   "name": "Кольцо",
+   "price": 100
+  },
+  {
+   "key": "5170521118301225164",
+   "name": "Бриллиант",
+   "price": 100
+  },
+  {
+   "key": "6028601630662853006",
+   "name": "Шампанское",
+   "price": 50
+  },
+  {
+   "key": "5983484377902875708",
+   "name": "Ginger Cookie",
+   "price": 15,
+   "model": "Berry Button",
+   "symbol": "Candy",
+   "mRate": 7,
+   "pRate": 18
+  },
+  {
+   "key": "6006064678835323371",
+   "name": "Happy Brownie",
+   "price": 100,
+   "model": "Plunger",
+   "symbol": "Press Hat",
+   "mRate": 25,
+   "pRate": 5
+  },
+  {
+   "key": "5983471780763796287",
+   "name": "Santa Hat",
+   "price": 50,
+   "model": "The Grinch",
+   "symbol": "Hot Drink",
+   "mRate": 20,
+   "pRate": 24
+  },
+  {
+   "key": "5936085638515261992",
+   "name": "Signet Ring",
+   "price": 150,
+   "model": "Platinum",
+   "symbol": "Mountain Lion",
+   "mRate": 40,
+   "pRate": 10
+  },
+  {
+   "key": "5933671725160989227",
+   "name": "Precious Peach",
+   "price": 1000,
+   "model": "Ripe Pink",
+   "symbol": "Napkins",
+   "mRate": 20,
+   "pRate": 6
+  },
+  {
+   "key": "5936013938331222567",
+   "name": "Plush Pepe",
+   "price": 2000,
+   "model": "Red Menace",
+   "symbol": "Chest",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5913442287462908725",
+   "name": "Spiced Wine",
+   "price": 15,
+   "model": "Greenwein",
+   "symbol": "Flower Tulip",
+   "mRate": 13,
+   "pRate": 5
+  },
+  {
+   "key": "5915502858152706668",
+   "name": "Jelly Bunny",
+   "price": 25,
+   "model": "Electric",
+   "symbol": "Lightning",
+   "mRate": 20,
+   "pRate": 5
+  },
+  {
+   "key": "5915521180483191380",
+   "name": "Durov's Cap",
+   "price": 1000,
+   "model": "Frosted Brew",
+   "symbol": "Top Hat",
+   "mRate": 20,
+   "pRate": 10
+  },
+  {
+   "key": "5913517067138499193",
+   "name": "Perfume Bottle",
+   "price": 500,
+   "model": "Grape Splash",
+   "symbol": "Lovebirds",
+   "mRate": 40,
+   "pRate": 6
+  },
+  {
+   "key": "5882125812596999035",
+   "name": "Eternal Rose",
+   "price": 100,
+   "model": "Jade Bloom",
+   "symbol": "Lovely Rain",
+   "mRate": 25,
+   "pRate": 11
+  },
+  {
+   "key": "5882252952218894938",
+   "name": "Berry Box",
+   "price": 50,
+   "model": "Purple Ribbon",
+   "symbol": "Gift Box",
+   "mRate": 20,
+   "pRate": 11
+  },
+  {
+   "key": "5857140566201991735",
+   "name": "Vintage Cigar",
+   "price": 100,
+   "model": "Premium Blend",
+   "symbol": "Trophy",
+   "mRate": 40,
+   "pRate": 10
+  },
+  {
+   "key": "5846226946928673709",
+   "name": "Magic Potion",
+   "price": 50,
+   "model": "Green Goo",
+   "symbol": "Severed Hand",
+   "mRate": 35,
+   "pRate": 24
+  },
+  {
+   "key": "5845776576658015084",
+   "name": "Kissed Frog",
+   "price": 15,
+   "model": "Lily Pond",
+   "symbol": "Voodoo Doll",
+   "mRate": 40,
+   "pRate": 12
+  },
+  {
+   "key": "5825801628657124140",
+   "name": "Hex Pot",
+   "price": 15,
+   "model": "Witchy",
+   "symbol": "Fish Skeleton",
+   "mRate": 30,
+   "pRate": 24
+  },
+  {
+   "key": "5825480571261813595",
+   "name": "Evil Eye",
+   "price": 15,
+   "model": "Bloodshot",
+   "symbol": "Sauron",
+   "mRate": 30,
+   "pRate": 24
+  },
+  {
+   "key": "5841689550203650524",
+   "name": "Sharp Tongue",
+   "price": 50,
+   "model": "Sour Bite",
+   "symbol": "Treats",
+   "mRate": 25,
+   "pRate": 12
+  },
+  {
+   "key": "5841391256135008713",
+   "name": "Trapped Heart",
+   "price": 25,
+   "model": "Abyss Heart",
+   "symbol": "Candle",
+   "mRate": 26,
+   "pRate": 12
+  },
+  {
+   "key": "5839038009193792264",
+   "name": "Skull Flower",
+   "price": 25,
+   "model": "Poinsettia",
+   "symbol": "Ghost",
+   "mRate": 30,
+   "pRate": 12
+  },
+  {
+   "key": "5837059369300132790",
+   "name": "Scared Cat",
+   "price": 25,
+   "model": "Voodoo",
+   "symbol": "Gravestone",
+   "mRate": 40,
+   "pRate": 24
+  },
+  {
+   "key": "5821261908354794038",
+   "name": "Spy Agaric",
+   "price": 15,
+   "model": "Acidic",
+   "symbol": "Skull",
+   "mRate": 20,
+   "pRate": 18
+  },
+  {
+   "key": "5783075783622787539",
+   "name": "Homemade Cake",
+   "price": 500,
+   "model": "Choco Dream",
+   "symbol": "Wolf Rage",
+   "mRate": 15,
+   "pRate": 5
+  },
+  {
+   "key": "5933531623327795414",
+   "name": "Genie Lamp",
+   "price": 350,
+   "model": "Persian Dawn",
+   "symbol": "Tree of Life",
+   "mRate": 35,
+   "pRate": 10
+  },
+  {
+   "key": "6028426950047957932",
+   "name": "Lunar Snake",
+   "price": 25,
+   "model": "Blizzard",
+   "symbol": "Snowman",
+   "mRate": 15,
+   "pRate": 18
+  },
+  {
+   "key": "6003643167683903930",
+   "name": "Party Sparkler",
+   "price": 15,
+   "model": "Little Fairy",
+   "symbol": "Champagne",
+   "mRate": 14,
+   "pRate": 18
+  },
+  {
+   "key": "5933590374185435592",
+   "name": "Jester Hat",
+   "price": 15,
+   "model": "Motley Fool",
+   "symbol": "Knight",
+   "mRate": 15,
+   "pRate": 5
+  },
+  {
+   "key": "5821384757304362229",
+   "name": "Witch Hat",
+   "price": 15,
+   "model": "Narnia",
+   "symbol": "Fish Skeleton",
+   "mRate": 15,
+   "pRate": 24
+  },
+  {
+   "key": "5915733223018594841",
+   "name": "Hanging Star",
+   "price": 50,
+   "model": "Сarambola",
+   "symbol": "Gingerbread",
+   "mRate": 15,
+   "pRate": 24
+  },
+  {
+   "key": "5915550639663874519",
+   "name": "Love Candle",
+   "price": 100,
+   "model": "Midnight Rose",
+   "symbol": "Top Hat",
+   "mRate": 30,
+   "pRate": 10
+  },
+  {
+   "key": "6001538689543439169",
+   "name": "Cookie Heart",
+   "price": 15,
+   "model": "Chilled",
+   "symbol": "Magic Wand",
+   "mRate": 15,
+   "pRate": 12
+  },
+  {
+   "key": "5782988952268964995",
+   "name": "Desk Calendar",
+   "price": 150,
+   "model": "Lavendays",
+   "symbol": "Scarab",
+   "mRate": 14,
+   "pRate": 5
+  },
+  {
+   "key": "6001473264306619020",
+   "name": "Jingle Bells",
+   "price": 25,
+   "model": "Lithograph",
+   "symbol": "Ornament",
+   "mRate": 15,
+   "pRate": 24
+  },
+  {
+   "key": "5980789805615678057",
+   "name": "Snow Mittens",
+   "price": 100,
+   "model": "Alpine Fern",
+   "symbol": "Rudolph",
+   "mRate": 13,
+   "pRate": 24
+  },
+  {
+   "key": "5836780359634649414",
+   "name": "Voodoo Doll",
+   "price": 15,
+   "model": "Pure Hatred",
+   "symbol": "Spider Web",
+   "mRate": 35,
+   "pRate": 24
+  },
+  {
+   "key": "5841632504448025405",
+   "name": "Mad Pumpkin",
+   "price": 25,
+   "model": "Ha-Harvest",
+   "symbol": "Blood Drop",
+   "mRate": 30,
+   "pRate": 24
+  },
+  {
+   "key": "5825895989088617224",
+   "name": "Hypno Lollipop",
+   "price": 25,
+   "model": "Summer Bliss",
+   "symbol": "Police Badge",
+   "mRate": 13,
+   "pRate": 5
+  },
+  {
+   "key": "5782984811920491178",
+   "name": "B-Day Candle",
+   "price": 350,
+   "model": "Twilight Beam",
+   "symbol": "Wasp",
+   "mRate": 15,
+   "pRate": 5
+  },
+  {
+   "key": "5935936766358847989",
+   "name": "Bunny Muffin",
+   "price": 50,
+   "model": "Latte",
+   "symbol": "Double Bed",
+   "mRate": 20,
+   "pRate": 10
+  },
+  {
+   "key": "5933629604416717361",
+   "name": "Astral Shard",
+   "price": 500,
+   "model": "Citrine",
+   "symbol": "Coin Purse",
+   "mRate": 24,
+   "pRate": 10
+  },
+  {
+   "key": "5837063436634161765",
+   "name": "Flying Broom",
+   "price": 15,
+   "model": "Colorless",
+   "symbol": "Skull",
+   "mRate": 25,
+   "pRate": 24
+  },
+  {
+   "key": "5841336413697606412",
+   "name": "Crystal Ball",
+   "price": 15,
+   "model": "Death Wish",
+   "symbol": "Illuminati",
+   "mRate": 30,
+   "pRate": 24
+  },
+  {
+   "key": "5821205665758053411",
+   "name": "Eternal Candle",
+   "price": 25,
+   "model": "Carnation",
+   "symbol": "Cauldron",
+   "mRate": 15,
+   "pRate": 18
+  },
+  {
+   "key": "5936043693864651359",
+   "name": "Swiss Watch",
+   "price": 100,
+   "model": "Royal Purple",
+   "symbol": "Top Hat",
+   "mRate": 30,
+   "pRate": 10
+  },
+  {
+   "key": "5879737836550226478",
+   "name": "Mini Oscar",
+   "price": 500,
+   "model": "Deep Freeze",
+   "symbol": "Moon Eagle",
+   "mRate": 20,
+   "pRate": 5
+  },
+  {
+   "key": "5170594532177215681",
+   "name": "Lol Pop",
+   "price": 15,
+   "model": "Mandarin",
+   "symbol": "Anchor",
+   "mRate": 12,
+   "pRate": 5
+  },
+  {
+   "key": "5843762284240831056",
+   "name": "Ion Gem",
+   "price": 100,
+   "model": "Color Drain",
+   "symbol": "Flower Sun",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5936017773737018241",
+   "name": "Star Notepad",
+   "price": 25,
+   "model": "Skies Above",
+   "symbol": "Totem Bear",
+   "mRate": 13,
+   "pRate": 5
+  },
+  {
+   "key": "5868659926187901653",
+   "name": "Loot Bag",
+   "price": 2500,
+   "model": "Racing Stripes",
+   "symbol": "Horseshoe",
+   "mRate": 20,
+   "pRate": 5
+  },
+  {
+   "key": "5868348541058942091",
+   "name": "Love Potion",
+   "price": 1000,
+   "model": "Juliet",
+   "symbol": "High Heels",
+   "mRate": 25,
+   "pRate": 5
+  },
+  {
+   "key": "5868220813026526561",
+   "name": "Toy Bear",
+   "price": 500,
+   "model": "Coral Reef",
+   "symbol": "Love Mug",
+   "mRate": 22,
+   "pRate": 5
+  },
+  {
+   "key": "5868503709637411929",
+   "name": "Diamond Ring",
+   "price": 1000,
+   "model": "Aurora",
+   "symbol": "Spider",
+   "mRate": 15,
+   "pRate": 5
+  },
+  {
+   "key": "5167939598143193218",
+   "name": "Sakura Flower",
+   "price": 25,
+   "model": "Noctivis",
+   "symbol": "Banana",
+   "mRate": 15,
+   "pRate": 5
+  },
+  {
+   "key": "5981026247860290310",
+   "name": "Sleigh Bell",
+   "price": 200,
+   "model": "Fairycore",
+   "symbol": "Kudu Totem",
+   "mRate": 50,
+   "pRate": 5
+  },
+  {
+   "key": "5897593557492957738",
+   "name": "Top Hat",
+   "price": 1000,
+   "model": "Starlight",
+   "symbol": "Sharp Sword",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5856973938650776169",
+   "name": "Record Player",
+   "price": 50,
+   "model": "Yellow Line",
+   "symbol": "Sparks",
+   "mRate": 20,
+   "pRate": 5
+  },
+  {
+   "key": "5983259145522906006",
+   "name": "Winter Wreath",
+   "price": 25,
+   "model": "Chocolate",
+   "symbol": "Snowflake",
+   "mRate": 20,
+   "pRate": 24
+  },
+  {
+   "key": "5981132629905245483",
+   "name": "Snow Globe",
+   "price": 75,
+   "model": "Orange Tale",
+   "symbol": "Mittens",
+   "mRate": 30,
+   "pRate": 18
+  },
+  {
+   "key": "5846192273657692751",
+   "name": "Electric Skull",
+   "price": 25,
+   "model": "Neon Green",
+   "symbol": "Crow",
+   "mRate": 40,
+   "pRate": 10
+  },
+  {
+   "key": "6023752243218481939",
+   "name": "Tama Gadget",
+   "price": 50,
+   "model": "Peach",
+   "symbol": "Sakura Flower",
+   "mRate": 20,
+   "pRate": 5
+  },
+  {
+   "key": "6003373314888696650",
+   "name": "Candy Cane",
+   "price": 10,
+   "model": "Silver Frost",
+   "symbol": "Mistletoe",
+   "mRate": 26,
+   "pRate": 20
+  },
+  {
+   "key": "5933793770951673155",
+   "name": "Neko Helmet",
+   "price": 2500,
+   "model": "Shockwave",
+   "symbol": "Mushroom",
+   "mRate": 27,
+   "pRate": 5
+  },
+  {
+   "key": "6005659564635063386",
+   "name": "Jack-in-the-Box",
+   "price": 300,
+   "model": "Bouquet",
+   "symbol": "Handset",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5773668482394620318",
+   "name": "Easter Egg",
+   "price": 200,
+   "model": "Khokhloma",
+   "symbol": "Fleur-de-lis",
+   "mRate": 25,
+   "pRate": 5
+  },
+  {
+   "key": "5870661333703197240",
+   "name": "Bonded Ring",
+   "price": 5000,
+   "model": "Spectrum",
+   "symbol": "Wreath",
+   "mRate": 35,
+   "pRate": 5
+  },
+  {
+   "key": "6023917088358269866",
+   "name": "Pet Snake",
+   "price": 25,
+   "model": "Rainforest",
+   "symbol": "Lightning",
+   "mRate": 50,
+   "pRate": 10
+  },
+  {
+   "key": "6023679164349940429",
+   "name": "Snake Box",
+   "price": 25,
+   "model": "Cotton Candy",
+   "symbol": "Turban",
+   "mRate": 30,
+   "pRate": 10
+  },
+  {
+   "key": "6003767644426076664",
+   "name": "Xmas Stocking",
+   "price": 10,
+   "model": "Helltaker",
+   "symbol": "Gingerbread",
+   "mRate": 30,
+   "pRate": 12
+  },
+  {
+   "key": "6028283532500009446",
+   "name": "Big Year",
+   "price": 50,
+   "model": "Freddy",
+   "symbol": "Crab",
+   "mRate": 29,
+   "pRate": 5
+  },
+  {
+   "key": "6003735372041814769",
+   "name": "Holiday Drink",
+   "price": 25,
+   "model": "Apple Mousse",
+   "symbol": "Ornament",
+   "mRate": 50,
+   "pRate": 12
+  },
+  {
+   "key": "5859442703032386168",
+   "name": "Gem Signet",
+   "price": 500,
+   "model": "Helios",
+   "symbol": "Illuminati",
+   "mRate": 50,
+   "pRate": 5
+  },
+  {
+   "key": "5897581235231785485",
+   "name": "Light Sword",
+   "price": 200,
+   "model": "Low Battery",
+   "symbol": "Neptune",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5870784783948186838",
+   "name": "Restless Jar",
+   "price": 200,
+   "model": "Chocolate",
+   "symbol": "Top Hat",
+   "mRate": 33,
+   "pRate": 5
+  },
+  {
+   "key": "5870720080265871962",
+   "name": "Nail Bracelet",
+   "price": 10000,
+   "model": "Rose Thorn",
+   "symbol": "Flower Sun",
+   "mRate": 35,
+   "pRate": 5
+  },
+  {
+   "key": "5895328365971244193",
+   "name": "Heroic Helmet",
+   "price": 5000,
+   "model": "Ancient Gold",
+   "symbol": "Cactus",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5895544372761461960",
+   "name": "Bow Tie",
+   "price": 300,
+   "model": "Classic",
+   "symbol": "Bottlenose",
+   "mRate": 50,
+   "pRate": 5
+  },
+  {
+   "key": "5868455043362980631",
+   "name": "Heart Locket",
+   "price": 10000,
+   "model": "Pepperoni",
+   "symbol": "Lavender",
+   "mRate": 25,
+   "pRate": 6
+  },
+  {
+   "key": "5871002671934079382",
+   "name": "Lush Bouquet",
+   "price": 250,
+   "model": "Berries",
+   "symbol": "Love Dove",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5933543975653737112",
+   "name": "Whip Cupcake",
+   "price": 50,
+   "model": "Two Sweet!",
+   "symbol": "Handcuffs",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5870862540036113469",
+   "name": "Joyful Bundle",
+   "price": 300,
+   "model": "Biscuit",
+   "symbol": "Ladybug",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5868561433997870501",
+   "name": "Cupid Charm",
+   "price": 500,
+   "model": "Obsidian",
+   "symbol": "Cash",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5868595669182186720",
+   "name": "Valentine Box",
+   "price": 400,
+   "model": "Blue Suede",
+   "symbol": "Sakura",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6014591077976114307",
+   "name": "Snoop Dogg",
+   "price": 200,
+   "model": "Club Dawg",
+   "symbol": "Sunflower",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "6012607142387778152",
+   "name": "Swag Bag",
+   "price": 500,
+   "model": "Lemon Pepper",
+   "symbol": "Cash",
+   "mRate": 35,
+   "pRate": 7
+  },
+  {
+   "key": "6012435906336654262",
+   "name": "Snoop Cigar",
+   "price": 1000,
+   "model": "The King",
+   "symbol": "Yogi Shaman",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6014675319464657779",
+   "name": "Low Rider",
+   "price": 5000,
+   "model": "Disco Rider",
+   "symbol": "Snoop Leaf",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6014697240977737490",
+   "name": "Westside Sign",
+   "price": 10000,
+   "model": "Swag Droid",
+   "symbol": "Boombox",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6042113507581755979",
+   "name": "Stellar Rocket",
+   "price": 200,
+   "model": "Green Jelly",
+   "symbol": "Inca Sun",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "6005880141270483700",
+   "name": "Jolly Chimp",
+   "price": 200,
+   "model": "Farm Girl",
+   "symbol": "Shell",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5998981470310368313",
+   "name": "Moon Pendant",
+   "price": 100,
+   "model": "Silver Moon",
+   "symbol": "Bee",
+   "mRate": 30,
+   "pRate": 10
+  },
+  {
+   "key": "5933937398953018107",
+   "name": "Ionic Dryer",
+   "price": 1000,
+   "model": "Catwalk",
+   "symbol": "Hammerhead",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5870972044522291836",
+   "name": "Input Key",
+   "price": 200,
+   "model": "Woodland",
+   "symbol": "Love Berry",
+   "mRate": 25,
+   "pRate": 5
+  },
+  {
+   "key": "5895518353849582541",
+   "name": "Mighty Arm",
+   "price": 10000,
+   "model": "Frankenstein",
+   "symbol": "Illuminati",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6005797617768858105",
+   "name": "Artisan Brick",
+   "price": 5000,
+   "model": "Domino",
+   "symbol": "Khinkali",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5960747083030856414",
+   "name": "Clover Pin",
+   "price": 100,
+   "model": "Sell High",
+   "symbol": "Banana",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5870947077877400011",
+   "name": "Sky Stilettos",
+   "price": 300,
+   "model": "Queen Bee",
+   "symbol": "Passion Latte",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5895603153683874485",
+   "name": "Fresh Socks",
+   "price": 100,
+   "model": "Ambition",
+   "symbol": "Calm Wolf",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5900177027566142759",
+   "name": "Ice Cream",
+   "price": 100,
+   "model": "Strawberry",
+   "symbol": "Sun Lion",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5773725897517433693",
+   "name": "Spring Basket",
+   "price": 150,
+   "model": "Baby Dragon",
+   "symbol": "Crystal Ball",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "6005564615793050414",
+   "name": "Instant Ramen",
+   "price": 50,
+   "model": "Shrimp",
+   "symbol": "Golden Scarab",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "6003456431095808759",
+   "name": "Faith Amulet",
+   "price": 100,
+   "model": "Bronze Tower",
+   "symbol": "Phoenix",
+   "mRate": 30,
+   "pRate": 14
+  },
+  {
+   "key": "5935877878062253519",
+   "name": "Mousse Cake",
+   "price": 100,
+   "model": "Film Noir",
+   "symbol": "Hand of God",
+   "mRate": 30,
+   "pRate": 6
+  },
+  {
+   "key": "5902339509239940491",
+   "name": "Bling Binky",
+   "price": 5000,
+   "model": "Illuminati",
+   "symbol": "Tree of Life",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5963238670868677492",
+   "name": "Money Pot",
+   "price": 250,
+   "model": "Lucky Duck",
+   "symbol": "Pencil",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5933737850477478635",
+   "name": "Pretty Posy",
+   "price": 150,
+   "model": "Harvest",
+   "symbol": "Lotus Flower",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5839094187366024301",
+   "name": "Khabib's Papakha",
+   "price": 2900,
+   "model": "Wise Elder",
+   "symbol": "Phoenix",
+   "mRate": 40,
+   "pRate": 12
+  },
+  {
+   "key": "5882260270843168924",
+   "name": "UFC Strike",
+   "price": 250,
+   "model": "A. Pereira",
+   "symbol": "Pereira",
+   "mRate": 40,
+   "pRate": 25
+  },
+  {
+   "key": "5830340739074097859",
+   "name": "Victory Medal",
+   "price": 300,
+   "model": "Nice Try",
+   "symbol": "Trophy",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5999116401002939514",
+   "name": "Rare Bird",
+   "price": 5000,
+   "model": "Paradise",
+   "symbol": "Shinto Shrine",
+   "mRate": 40,
+   "pRate": 7
+  },
+  {
+   "key": "5886756255493523118",
+   "name": "Mood Pack",
+   "price": 500,
+   "model": "Burger Bag",
+   "symbol": "Bascinet",
+   "mRate": 30,
+   "pRate": 7
+  },
+  {
+   "key": "5832644211639321671",
+   "name": "Pool Float",
+   "price": 300,
+   "model": "Palm Beach",
+   "symbol": "Spirit Impala",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5886387158889005864",
+   "name": "Timeless Book",
+   "price": 1000,
+   "model": "Paleontology",
+   "symbol": "Venetian Mask",
+   "mRate": 35,
+   "pRate": 6
+  },
+  {
+   "key": "5999277561060787166",
+   "name": "Chill Flame",
+   "price": 150,
+   "model": "Prometheus",
+   "symbol": "Bowler Hat",
+   "mRate": 30,
+   "pRate": 4
+  },
+  {
+   "key": "5898012527257715797",
+   "name": "Vice Cream",
+   "price": 75,
+   "model": "Bamboo Ice",
+   "symbol": "Ice Cream",
+   "mRate": 30,
+   "pRate": 4
+  },
+  {
+   "key": "5832497899283415733",
+   "name": "Surge Board",
+   "price": 2500,
+   "model": "Aloha",
+   "symbol": "Hammerhead",
+   "mRate": 40,
+   "pRate": 5
+  },
+  {
+   "key": "5999298447486747746",
+   "name": "Liberty Figure",
+   "price": 250,
+   "model": "Peridot",
+   "symbol": "Shako",
+   "mRate": 30,
+   "pRate": 5
+  },
+  {
+   "key": "5834651202612102354",
+   "name": "Durov's Glasses",
+   "price": 30000,
+   "model": "Googly Eyes",
+   "symbol": "Straw Hat",
+   "mRate": 30,
+   "pRate": 9
+  },
+  {
+   "key": "5882129648002794519",
+   "name": "Fine Pen",
+   "price": 2500,
+   "model": "Elastic",
+   "symbol": "Chest",
+   "mRate": 30,
+   "pRate": 6
+  },
+  {
+   "key": "6046499901846586791",
+   "name": "Intelligence Cup",
+   "price": 20000,
+   "model": "Bronze",
+   "symbol": "Thunderbird",
+   "mRate": 500,
+   "pRate": 15
+  },
+  {
+   "key": "6050827940390765935",
+   "name": "Algorithm Cup",
+   "price": 20000,
+   "model": "Bronze",
+   "symbol": "Trickster Fox",
+   "mRate": 500,
+   "pRate": 14
+  },
+  {
+   "key": "5913351908466098791",
+   "name": "Mirage Lamp",
+   "price": 100,
+   "model": "Oasis",
+   "symbol": "Cicada",
+   "mRate": 30,
+   "pRate": 16
+  },
+  {
+   "key": "5872744075014177223",
+   "name": "Lucky Locket",
+   "price": 500,
+   "model": "Mundial",
+   "symbol": "Handset",
+   "mRate": 30,
+   "pRate": 4
+  },
+  {
+   "key": "5832279504491381684",
+   "name": "Resistance Dog",
+   "price": 5000,
+   "model": "Dracula",
+   "symbol": "Banana",
+   "mRate": 17,
+   "pRate": 7
+  },
+  {
+   "key": "5775966332847654507",
+   "name": "Myth Mask",
+   "price": 500,
+   "model": "Wooden Smile",
+   "symbol": "Anubis",
+   "mRate": 20,
+   "pRate": 10
+  },
+  {
+   "key": "5956308547863052791",
+   "name": "Hoarse Horse",
+   "price": 500,
+   "model": "My Pony",
+   "symbol": "Warhorse",
+   "mRate": 37,
+   "pRate": 17
+  }
+ ],
+ "colors": {
+  "Black": [
+   3553080,
+   921359,
+   7104616,
+   9211793
+  ],
+  "Electric Purple": [
+   13267142,
+   9855700,
+   6426548,
+   15453951
+  ],
+  "Lavender": [
+   12028388,
+   9067196,
+   5968043,
+   15258111
+  ],
+  "Cyberpunk": [
+   8753139,
+   8806355,
+   4397222,
+   14735871
+  ],
+  "Electric Indigo": [
+   11108595,
+   5989080,
+   3613355,
+   14211327
+  ],
+  "Neon Blue": [
+   7706361,
+   6841060,
+   2631868,
+   13622783
+  ],
+  "Navy Blue": [
+   7118557,
+   6057673,
+   1194402,
+   13885951
+  ],
+  "Sapphire": [
+   5809096,
+   5470658,
+   869814,
+   12705535
+  ],
+  "Sky Blue": [
+   5813448,
+   5475266,
+   483483,
+   13494525
+  ],
+  "Azure Blue": [
+   6140363,
+   4492203,
+   151668,
+   11922687
+  ],
+  "Pacific Cyan": [
+   5947046,
+   4036026,
+   156813,
+   11988991
+  ],
+  "Aquamarine": [
+   6336917,
+   4631476,
+   221031,
+   13106686
+  ],
+  "Pacific Green": [
+   7325587,
+   3906692,
+   24905,
+   13041648
+  ],
+  "Emerald": [
+   7914885,
+   4366705,
+   25906,
+   12188121
+  ],
+  "Mint Green": [
+   8309634,
+   4562522,
+   158498,
+   12451788
+  ],
+  "Malachite": [
+   9811031,
+   4036437,
+   289542,
+   12775358
+  ],
+  "Shamrock Green": [
+   9089379,
+   5608261,
+   1207040,
+   14023624
+  ],
+  "Lemongrass": [
+   11450458,
+   5608261,
+   4614663,
+   14217922
+  ],
+  "Light Olive": [
+   12758884,
+   8945221,
+   5852164,
+   16116668
+  ],
+  "Satin Gold": [
+   12557127,
+   9271097,
+   6109952,
+   16704681
+  ],
+  "Pure Gold": [
+   13413185,
+   9993010,
+   7355392,
+   16770475
+  ],
+  "Amber": [
+   14332741,
+   11632682,
+   8007936,
+   16772551
+  ],
+  "Caramel": [
+   13670706,
+   12022833,
+   8205824,
+   16767411
+  ],
+  "Orange": [
+   13736506,
+   12611399,
+   10303751,
+   16769475
+  ],
+  "Carrot Juice": [
+   14391399,
+   13070159,
+   9314560,
+   16766922
+  ],
+  "Coral Red": [
+   14322027,
+   12870991,
+   8983040,
+   16767442
+  ],
+  "Persimmon": [
+   15181658,
+   12937055,
+   11341312,
+   16770263
+  ],
+  "Strawberry": [
+   14519919,
+   12016224,
+   11078668,
+   16765907
+  ],
+  "Raspberry": [
+   14711685,
+   11950464,
+   8980024,
+   16766694
+  ],
+  "Mystic Pearl": [
+   13667181,
+   11556720,
+   10159398,
+   16702944
+  ],
+  "Fandango": [
+   14846646,
+   10770571,
+   9307470,
+   16762859
+  ],
+  "Dark Lilac": [
+   11632037,
+   9197434,
+   6629458,
+   15779042
+  ],
+  "English Violet": [
+   11634363,
+   8870545,
+   5513823,
+   15124461
+  ],
+  "Moonstone": [
+   8303028,
+   5800848,
+   1459538,
+   14349821
+  ],
+  "Pine Green": [
+   7055740,
+   4094320,
+   739379,
+   14218725
+  ],
+  "Hunter Green": [
+   9416312,
+   4948571,
+   1853727,
+   14218718
+  ],
+  "Pistachio": [
+   9941116,
+   6062412,
+   2639643,
+   14283465
+  ],
+  "Khaki Green": [
+   11382896,
+   7044436,
+   3756059,
+   13887163
+  ],
+  "Desert Sand": [
+   11771778,
+   8287067,
+   5260329,
+   15918541
+  ],
+  "Cappuccino": [
+   11636862,
+   8151894,
+   4862502,
+   15455432
+  ],
+  "Rosewood": [
+   12024439,
+   8473682,
+   5577762,
+   15583949
+  ],
+  "Ivory White": [
+   12236465,
+   10591639,
+   6709074,
+   16119026
+  ],
+  "Platinum": [
+   11710119,
+   8946814,
+   4012077,
+   15329250
+  ],
+  "Roman Silver": [
+   10725557,
+   8159370,
+   4146512,
+   14344162
+  ],
+  "Steel Grey": [
+   9937580,
+   6517372,
+   3360082,
+   14673128
+  ],
+  "Silver Blue": [
+   8430776,
+   6323345,
+   1390411,
+   13231348
+  ],
+  "Burgundy": [
+   10706534,
+   7160138,
+   3408647,
+   15187136
+  ],
+  "Indigo Dye": [
+   5470609,
+   4285561,
+   203561,
+   12770542
+  ],
+  "Midnight Blue": [
+   6056325,
+   3489879,
+   199192,
+   12569824
+  ],
+  "Onyx Black": [
+   5067348,
+   3225144,
+   0,
+   11119533
+  ],
+  "Battleship Grey": [
+   9211013,
+   7105638,
+   2828832,
+   13618884
+  ],
+  "Purple": [
+   11431086,
+   8669060,
+   4656199,
+   15977459
+  ],
+  "Grape": [
+   10319041,
+   7949728,
+   4065899,
+   14728702
+  ],
+  "Cobalt Blue": [
+   6326479,
+   5333688,
+   1254524,
+   12768245
+  ],
+  "French Blue": [
+   6069188,
+   3634074,
+   473948,
+   12706809
+  ],
+  "Turquoise": [
+   6209720,
+   4035214,
+   1135436,
+   12450034
+  ],
+  "Jade Green": [
+   5620892,
+   3905911,
+   280881,
+   12517095
+  ],
+  "Copper": [
+   13665878,
+   10315057,
+   6301953,
+   16046270
+  ],
+  "Chestnut": [
+   12480340,
+   10045496,
+   6296840,
+   16697017
+  ],
+  "Chocolate": [
+   10776152,
+   7619643,
+   4065794,
+   14988972
+  ],
+  "Marine Blue": [
+   5138588,
+   3885946,
+   67617,
+   12307442
+  ],
+  "Tactical Pine": [
+   4489835,
+   3105641,
+   9764,
+   12052179
+  ],
+  "Gunship Green": [
+   5605989,
+   4023895,
+   468509,
+   11919572
+  ],
+  "Dark Green": [
+   5333825,
+   2835759,
+   1281,
+   12571049
+  ],
+  "Seal Brown": [
+   6704453,
+   4666926,
+   656901,
+   13941941
+  ],
+  "Rifle Green": [
+   6580572,
+   4936257,
+   987659,
+   12830653
+  ],
+  "Ranger Green": [
+   6256713,
+   3952443,
+   1057289,
+   12043445
+  ],
+  "Camo Green": [
+   7705677,
+   5534529,
+   1455873,
+   13625529
+  ],
+  "Feldgrau": [
+   9015944,
+   6187875,
+   1844767,
+   14608865
+  ],
+  "Gunmetal": [
+   5004643,
+   3095362,
+   264202,
+   11978188
+  ],
+  "Deep Cyan": [
+   3257770,
+   1611161,
+   20303,
+   13762557
+  ],
+  "Mexican Pink": [
+   14902930,
+   13191548,
+   7668272,
+   16766694
+  ],
+  "Tomato": [
+   15104318,
+   13913663,
+   8391424,
+   16764093
+  ],
+  "Fire Engine": [
+   15753039,
+   12859721,
+   6881289,
+   16758694
+  ],
+  "Celtic Blue": [
+   4569325,
+   3704537,
+   16005,
+   12773375
+  ],
+  "Old Gold": [
+   11898168,
+   9726245,
+   5190402,
+   16768396
+  ],
+  "Burnt Sienna": [
+   14053180,
+   11881261,
+   7014658,
+   16764080
+  ],
+  "Carmine": [
+   14702410,
+   11024443,
+   5177600,
+   16758701
+  ],
+  "Mustard": [
+   13932557,
+   12875538,
+   8004864,
+   16768668
+  ],
+  "French Violet": [
+   12738790,
+   9522905,
+   4850058,
+   15452159
+  ]
+ }
+}

@@ -458,3 +458,20 @@ class DwelTest(unittest.TestCase):
             self.assertEqual(post("gifts/upgrade",owner,gift="Мишка",serial=two["serial"]).status_code,result)
         self.assertEqual(post("gifts/info",b,ref=one["code"]).json()["variant"],"Обычный")
         self.assertNotEqual(post("gifts/info",b,ref=two["code"]).json()["variant"],"Обычный")
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_delivery_is_not_a_pasted_link(self):
+        a,b=self.auth(10),self.auth(11)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        self.assertGreaterEqual(len(server.CATALOG["gifts"]),136)
+        post("admin/award",a,number=self.number(10),gift="Ginger Cookie")
+        serial=post("gifts/upgrade",a,gift="Ginger Cookie").json()["serial"]
+        self.assertEqual(post("gifts/send",a,number=self.number(11),serial=serial).status_code,200)
+        item=self.client.get("/messages",headers=b).json()[-1]
+        self.assertEqual(item["delivery"],"transfer")
+        self.assertEqual(post("change",a,id=item["id"],body="edit").status_code,404)
+        post("messages",a,number=self.number(11),body=item["body"])
+        self.assertIsNone(self.client.get("/messages",headers=b).json()[-1]["delivery"])
+        info=post("gifts/info",b,ref=item["body"].split("/")[-1]).json()
+        self.assertTrue(info["mine"])
+        self.assertEqual(info["variant"],"Strawberry")

@@ -24,7 +24,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
             window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
@@ -131,7 +131,7 @@ struct ProfileCard: View {
                         ForEach(gifts, id: \.name) { gift in
                             NavigationLink {
                                 VStack(spacing: 20) {
-                                    DwelMotion(name: "GiftUnpack").frame(width: 180,height: 180)
+                                    GiftIcon(name:gift.name,side:180)
                                     Text(gift.name).font(.title.bold())
                                     Text("В коллекции: "+String(gift.count))
                                     if profile.stars != nil {
@@ -151,7 +151,7 @@ struct ProfileCard: View {
                     Section("Коллекционные подарки") {
                         ForEach(editions) { edition in
                             HStack {
-                                DwelMotion(name:"GiftUpgraded").frame(width:68,height:68).background(edition.color.opacity(0.18),in:RoundedRectangle(cornerRadius:14))
+                                GiftIcon(name:edition.name,upgraded:true,side:68).background(edition.color.opacity(0.18),in:RoundedRectangle(cornerRadius:14))
                                 VStack(alignment:.leading) {
                                     Text(edition.name+" №"+String(edition.serial)).font(.headline)
                                     Text(edition.variant).foregroundColor(edition.color)
@@ -185,7 +185,8 @@ struct ProfileCard: View {
                         TextField("Количество звёзд", text: $amount).keyboardType(.numberPad)
                         Picker("Обычный подарок", selection: $gift) {
                             Text("Без подарка").tag("")
-                            ForEach(["Роза","Мишка","Сердце","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда"], id: \.self) { Text($0) }
+                            ForEach(StoreGift.all) { item in Text(item.name).tag(item.name) }
+
                         }
                         Button("Выдать") {
                             var fields = ["number":target.isEmpty ? profile.number : target,
@@ -240,6 +241,8 @@ struct Letter: Identifiable, Decodable, Equatable {
     var excerpt:String? = nil
     var author:String? = nil
     var joined:Int? = nil
+    var delivery:String? = nil
+    var giver:String? = nil
 }
 
 @available(iOS 16.0, *)

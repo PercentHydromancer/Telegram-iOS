@@ -7,8 +7,8 @@ struct GiftPreview: View {
     func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
         if path=="bots/app" {return Data("{\"url\":\"https://dwelgram-mobile-api.onrender.com/mini\"}".utf8)}
         if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0}".utf8)}
-        let items:[[String:Any]]=StoreGift.all.enumerated().map { i,g in
-            ["serial":53344+i,"name":g.name,"seller":"Демо","mine":false,"price":360+i*5,"ref":sample,"code":String(i)+sample,"issued":12,"variant":["Изумруд","Лазурь","Янтарь","Аметист"][i%4]]
+        let items:[[String:Any]]=StoreGift.collections.prefix(12).enumerated().map { i,g in
+            ["serial":586+i,"name":g.name,"seller":"Демо","mine":false,"price":360+i*5,"ref":sample,"code":String(i)+sample,"issued":12,"variant":["Strawberry","Deep Cyan","Emerald","Lavender"][i%4]]
         }
         if path=="gifts/info" {return try JSONSerialization.data(withJSONObject:items[0])}
         return try JSONSerialization.data(withJSONObject:items)
@@ -20,6 +20,11 @@ struct GiftPreview: View {
             case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
             case "-DwelSamplemini","-DwelSampleconfirm":
                 MiniBrowser(url:URL(string:"https://dwelgram-mobile-api.onrender.com/mini")!,bot:"@examplebot",api:data,reload:{})
+            case "-DwelSampletransfer":
+                ThreadScreen(user:"Я",address:"Аня",api:data,fetch:{_ in
+                    [Letter(id:1,sent:1700000000,photo:nil,sender:"Аня",recipient:"Я",body:GiftRoute.base+sample,delivery:"transfer",giver:"Аня"),
+                     Letter(id:2,sent:1700000200,photo:nil,sender:"Я",recipient:"Аня",body:GiftRoute.base+sample,delivery:"transfer",giver:"Саша")]
+                },photoData:{_ in Data()},voiceData:{_ in Data()},post:{_,_ in},showProfile:{})
             case "-DwelSamplebot":
                 ThreadScreen(user:"Я",address:"@examplebot",api:data,fetch:{_ in
                     [Letter(id:1,sent:1700000000,photo:nil,sender:"Я",recipient:"@examplebot",body:"/start"),

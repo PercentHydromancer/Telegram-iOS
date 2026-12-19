@@ -83,7 +83,7 @@ struct GiftShop:View {
             selected=gift
         } label:{
             VStack(spacing:10) {
-                Text(gift.glyph).font(.system(size:59))
+                GiftIcon(name:gift.name,animate:gift.model==nil,side:83)
                 HStack(spacing:3) {
                     bundledArt("DGOriginalStarMedium").resizable().frame(width:18,height:18)
                     Text(String(gift.price)).font(.subheadline.bold()).foregroundColor(.orange)
@@ -95,7 +95,7 @@ struct GiftShop:View {
         let minimum=listings?.filter{$0.name==gift.name}.map{$0.price}.min()
         return NavigationLink {Market(api:api,recipient:number,model:gift.name)} label:{
             VStack(spacing:10) {
-                Text(gift.glyph).font(.system(size:59))
+                GiftIcon(name:gift.name,animate:gift.model==nil,side:83)
                 HStack(spacing:3) {
                     if minimum != nil {bundledArt("DGOriginalStarMedium").resizable().frame(width:17,height:17)}
                     Text(minimum.map{String($0)+"+"} ?? (listings==nil ? "…" : "0 в продаже")).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
@@ -128,7 +128,7 @@ struct GiftShop:View {
                 }
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
                     if !collectibles {ForEach(StoreGift.all){gift in tile(gift)}}
-                    ForEach(StoreGift.all){gift in collection(gift)}
+                    ForEach(StoreGift.collections){gift in collection(gift)}
                 }
             }.padding()
         }.background(Color(uiColor:.systemGroupedBackground))

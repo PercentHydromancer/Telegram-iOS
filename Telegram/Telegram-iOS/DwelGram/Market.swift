@@ -77,7 +77,7 @@ struct Market:View {
     }
     var visibleSales:[Sale] {
         let items=(sales ?? []).filter{item in
-            if !model.isEmpty && item.name != model {return false}
+            if !model.isEmpty && item.name != model && item.model != model {return false}
             if !background.isEmpty && item.variant != background {return false}
             if !pattern.isEmpty && item.pattern != pattern {return false}
             return search.isEmpty || item.name.localizedCaseInsensitiveContains(search) || item.seller.localizedCaseInsensitiveContains(search) || String(item.serial)==search
@@ -101,9 +101,9 @@ struct Market:View {
         ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:7) {
                 Button {ascending.toggle()} label:{Label("Цена",systemImage:ascending ? "arrow.up":"arrow.down")}
-                filter("Модель",StoreGift.all.map{$0.name},$model)
-                filter("Фон",["Янтарь","Лазурь","Изумруд","Аметист"],$background)
-                filter("Узор",["Искры","Сердца","Звёзды","Ромбы"],$pattern)
+                filter("Модель",Array(Set((sales ?? []).map{$0.model})).sorted(),$model)
+                filter("Фон",GiftCatalog.shared.colors.keys.sorted(),$background)
+                filter("Узор",Array(Set((sales ?? []).map{$0.pattern})).sorted(),$pattern)
             }.font(.subheadline.weight(.medium)).buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }
@@ -126,10 +126,10 @@ struct Market:View {
         }
         Text("Коллекции").font(.headline).frame(maxWidth:.infinity,alignment:.leading).padding(.top,12)
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
-            ForEach(StoreGift.all) {gift in
+            ForEach(StoreGift.collections.filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)}) {gift in
                 Button {model=model==gift.name ? "" : gift.name} label:{
                     VStack(spacing:5) {
-                        Text(gift.glyph).font(.system(size:54))
+                        GiftIcon(name:gift.name,animate:false,side:78)
                         Text(gift.name).font(.caption).lineLimit(1)
                         Text(String(rows.filter{$0.name==gift.name}.count)).font(.caption.bold()).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity,minHeight:140).background(Color(uiColor:.secondarySystemGroupedBackground))

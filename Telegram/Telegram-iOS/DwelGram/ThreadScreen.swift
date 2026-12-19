@@ -209,7 +209,11 @@ struct ThreadScreen: View {
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         if more { Button("Ранее") { Task { await load(older: true) } } }
-                        ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in bubble(item,index:index).id(item.id) }
+                        ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in
+                            if item.delivery != nil,let route=GiftRoute.parse(item.body) {
+                                TransferCard(letter:item,mine:item.sender==user,route:route,api:api).id(item.id)
+                            } else {bubble(item,index:index).id(item.id)}
+                        }
                     }.padding(.horizontal,10).padding(.vertical,8)
                 }
                 .onChange(of: messages.last?.id) { id in

@@ -38,18 +38,6 @@ struct CornerRibbon:View {
     }
 }
 
-struct StoreGift:Identifiable {
-    let name,glyph:String
-    let price:Int
-    var id:String {name}
-    init(_ name:String,_ glyph:String,_ price:Int){self.name=name;self.glyph=glyph;self.price=price}
-    static let all=[StoreGift("Сердце","💝",15),StoreGift("Мишка","🧸",15),StoreGift("Подарок","🎁",25),
-                    StoreGift("Роза","🌹",25),StoreGift("Торт","🎂",50),StoreGift("Букет","💐",50),
-                    StoreGift("Ракета","🚀",50),StoreGift("Кубок","🏆",100),StoreGift("Кольцо","💍",100),
-                    StoreGift("Бриллиант","💎",100),StoreGift("Шампанское","🍾",50),StoreGift("Звезда","⭐",50)]
-    static func glyph(_ name:String)->String {all.first{$0.name==name}?.glyph ?? "🎁"}
-}
-
 struct Sale:Decodable,Identifiable {
     let serial,price:Int
     let name,variant,seller,ref,code:String
@@ -57,17 +45,6 @@ struct Sale:Decodable,Identifiable {
     let issued:Int?
     var id:String {code}
     var route:GiftRoute {GiftRoute(code:code)}
-    var color:Color {
-        switch variant {
-        case "Янтарь":return Color(dgRGB:0xb97826)
-        case "Лазурь":return Color(dgRGB:0x348598)
-        case "Изумруд":return Color(dgRGB:0x138876)
-        case "Аметист":return Color(dgRGB:0x8651b2)
-        default:return Color(dgRGB:0x3389dc)
-        }
-    }
-    var motif:String {["sparkles","heart.fill","star.fill","diamond.fill"][serial%4]}
-    var pattern:String {["Искры","Сердца","Звёзды","Ромбы"][serial%4]}
     var displayID:String {String(serial).reversed().enumerated().reduce("") {result,item in String(item.element)+(item.offset>0 && item.offset%3==0 ? " " : "")+result}}
 }
 
@@ -77,20 +54,9 @@ struct GiftArtwork:View {
     let large:Bool
     var body:some View {
         ZStack {
-            RadialGradient(colors:[sale.color.opacity(0.65),sale.color],center:.center,startRadius:0,endRadius:large ? 210:80)
-            Canvas {context,size in
-                guard let image=context.resolveSymbol(id:0) else{return}
-                let step:CGFloat=large ? 42:26
-                for row in 0...Int(size.height/step) {
-                    for col in 0...Int(size.width/step) {
-                        context.draw(image,at:CGPoint(x:CGFloat(col)*step+(row%2==0 ? step/2:0),y:CGFloat(row)*step+8))
-                    }
-                }
-            } symbols:{
-                Image(systemName:sale.motif).font(.system(size:large ? 16:10)).rotationEffect(.degrees(-22)).foregroundColor(.black.opacity(0.09)).tag(0)
-            }
+            GiftSurface(sale:sale,compact:!large)
             VStack(spacing:4) {
-                Text(StoreGift.glyph(sale.name)).font(.system(size:large ? 100:56)).shadow(color:.black.opacity(0.16),radius:3,y:4)
+                GiftIcon(name:sale.name,upgraded:sale.variant != "Обычный",side:large ? 142:84)
                 if large {
                     Text(sale.name+" #"+sale.displayID).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
                     Text(sale.variant).foregroundStyle(.white.opacity(0.8))
@@ -99,7 +65,7 @@ struct GiftArtwork:View {
                 }
             }.foregroundColor(.white)
             if !large {
-                CornerRibbon(text:"#"+String(sale.serial),color:sale.color.opacity(0.96))
+                CornerRibbon(text:"#"+String(sale.serial),color:Color(dgRGB:sale.palette[2]))
 
             }
         }.frame(height:large ? 235:143).clipped()
@@ -151,9 +117,9 @@ struct GiftDetail:View {
     private func attributes(_ gift:Sale)->some View {
             VStack(spacing:0) {
                 cell("Владелец",gift.mine ? "Вы" : gift.seller)
-                Divider();cell("Модель",gift.name)
+                Divider();cell("Модель",gift.variant=="Обычный" ? gift.name : StoreGift.rate(gift.model,gift.item?.mRate))
                 if gift.variant != "Обычный" {
-                    Divider();cell("Узор",gift.pattern)
+                    Divider();cell("Узор",StoreGift.rate(gift.pattern,gift.item?.pRate))
                     Divider();cell("Фон",gift.variant)
                 }
                 if let count=gift.issued {Divider();cell("Выпущено",String(count))}
@@ -243,7 +209,7 @@ struct GiftMessage:View {
         Button {showing=true} label:{
             VStack(spacing:6) {
                 if let gift {
-                    Text(StoreGift.glyph(gift.name)).font(.system(size:72))
+                    GiftIcon(name:gift.name,upgraded:gift.variant != "Обычный",side:100)
                     Text(gift.name+" #"+gift.displayID).font(.headline)
                     Text(gift.variant).font(.caption).foregroundStyle(.secondary)
                 } else {Text(failed ? "Подарок недоступен":"🎁 Подарок DwelGram")}

@@ -49,6 +49,7 @@ def connect():
     CREATE TABLE IF NOT EXISTS quotes(message BIGINT PRIMARY KEY, original BIGINT);
     CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
     CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
+    CREATE TABLE IF NOT EXISTS deliveries(message BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, kind TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS voices(message BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, audio BYTEA NOT NULL);
     CREATE TABLE IF NOT EXISTS photos(
       message INTEGER PRIMARY KEY, jpeg BLOB NOT NULL);
