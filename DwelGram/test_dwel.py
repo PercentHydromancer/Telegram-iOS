@@ -22,20 +22,27 @@ class DwelTest(unittest.TestCase):
         self.db = bot.connect()
         self.addCleanup(self.db.close)
         server.rates.clear()
-        server.pending.clear()
+
 
     def number(self, owner, prefix="+888"):
         return bot.screen(self.db, owner, prefix)[0].splitlines()[1]
 
-    def code(self, owner, number):
-        self.assertEqual(self.client.post("/code",json=dict(number=number)).status_code,200)
+    def ticket(self, owner, number):
+        ticket = self.client.post("/approve",json=dict(number=number)).json()["ticket"]
         params = self.telegram.call_args.kwargs
         self.assertEqual(params["chat_id"],owner)
-        return re.search(r"— (\d{6})", params["text"])[1]
+        self.callback = params["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+        self.assertLessEqual(len(self.callback),64)
+        return ticket
+
+    def allow(self, owner):
+        bot.handle(self.db,{"callback_query":{"data":self.callback,"id":"a","from":{"id":owner},
+            "message":{"message_id":12,"chat":{"type":"private","id":owner}}}})
 
     def auth(self, owner):
         number = self.number(owner)
-        fields = dict(number=number,code=self.code(owner,number))
+        fields = dict(number=number,ticket=self.ticket(owner,number))
+        self.allow(owner)
         token = self.client.post("/login",json=fields).json()["token"]
         self.assertEqual(self.client.post("/login",json=fields).status_code,401)
         return {"Authorization":"Bearer "+token}
@@ -46,25 +53,23 @@ class DwelTest(unittest.TestCase):
         self.assertEqual([b["callback_data"] for row in rows for b in row],["numbers","donate","stars"])
         for prefix in bot.PREFIXES:
             n = self.number(10,prefix)
-            self.assertTrue(n.startswith(prefix+"-DG-"))
+            self.assertRegex(n, re.escape(prefix)+r"[0-9]{8}$")
             self.assertEqual(n,self.number(10,prefix))
 
     def test_group(self):
         bot.handle(self.db, {"message":{"chat":{"id":10,"type":"group"}}})
         self.telegram.assert_not_called()
 
-    def test_attempts(self):
+    def test_approval(self):
         n = self.number(1)
-        code = self.code(1,n)
-        self.assertEqual(self.client.post("/code",json=dict(number=n)).status_code,429)
-        for value in [f"{(int(code)+1)%1000000:06}"]*5 + [code]:
-            self.assertEqual(self.client.post("/login",json=dict(number=n,code=value)).status_code,401)
-
-    def test_expiry(self):
-        n = self.number(2)
-        code = self.code(2,n)
-        server.pending[n][1] = 0
-        self.assertEqual(self.client.post("/login",json=dict(number=n,code=code)).status_code,401)
+        fields = dict(number=n,ticket=self.ticket(1,n))
+        self.assertEqual(self.client.post("/approve",json=dict(number=n)).status_code,429)
+        self.allow(2)
+        self.assertEqual(self.client.post("/login",json=fields).status_code,401)
+        self.allow(1)
+        with self.db:
+            self.db.execute("UPDATE approvals SET expires=0")
+        self.assertEqual(self.client.post("/login",json=fields).status_code,401)
 
     def test_chat(self):
         a,b,c = [self.auth(i) for i in range(3)]
@@ -81,10 +86,13 @@ class DwelTest(unittest.TestCase):
         admin, other = self.auth(12345), self.auth(67890)
         n = self.number(12345)
         with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
-            self.assertEqual(self.client.get("/profile",headers=admin).json(),
-                             dict(number=n,title="Разработчик",canAdmin=True))
+            mine = self.client.get("/profile",headers=admin).json()
+            gift = dict(serial=mine["serial"],animation=mine["animation"])
+            self.assertTrue(gift["serial"])
+            self.assertEqual(mine,
+                             dict(**gift,number=n,title="Разработчик",canAdmin=True))
             public = self.client.get("/profile",headers=other,params={"number":n})
-            self.assertEqual(public.json(),dict(number=n,title="Разработчик",canAdmin=False))
+            self.assertEqual(public.json(),dict(**gift,number=n,title="Разработчик",canAdmin=False))
             self.assertEqual(self.client.get("/admin/stats",headers=other,params={"number":n}).status_code,403)
             self.assertEqual(self.client.get("/admin/stats",headers=admin).json(),dict(accounts=2,messages=0))
             self.assertEqual(self.client.get("/profile").status_code,401)

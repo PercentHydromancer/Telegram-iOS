@@ -17,6 +17,10 @@ def connect():
       id TEXT PRIMARY KEY, owner INTEGER, prefix TEXT, UNIQUE(owner,prefix));
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, account TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS approvals(
+      ticket TEXT PRIMARY KEY, account TEXT, expires INTEGER, approved INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS collectibles(
+      serial INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT UNIQUE, animation TEXT);
     CREATE TABLE IF NOT EXISTS messages(
       id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
     """)
@@ -30,13 +34,13 @@ def screen(db, owner, action):
     if action in PREFIXES:
         with db:
             while True:
-                number = action + "-DG-" + str(secrets.randbelow(90000000)+10000000)
+                number = action + str(secrets.randbelow(90000000)+10000000)
                 db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?)", (number,owner,action))
                 row = db.execute("SELECT id FROM accounts WHERE owner=? AND prefix=?", (owner,action)).fetchone()
                 if row:
                     break
         note = "Собеседник видит только внутренний номер. Бот хранит связь с Telegram ID."
-        return (f"Твой номер DwelGram\n{row[0]}\n\nВведи его в приложении и запроси код.\n{note}",
+        return (f"Твой номер DwelGram\n{row[0]}\n\nВведи его в приложении и подтверди вход здесь.\n{note}",
                 [[("‹ Номера","numbers")]] + BACK)
     if action == "donate":
         return "Спасибо за поддержку 💙 Приём донатов пока отключён.", BACK
@@ -66,6 +70,15 @@ def handle(db, update):
         if query["from"]["id"] != chat["id"]:
             return
         telegram("answerCallbackQuery", callback_query_id=query["id"])
+    if query.get("data","").startswith("allow:"):
+        with db:
+            changed = db.execute("""UPDATE approvals SET approved=1
+                WHERE substr(ticket,1,48)=? AND expires>? AND approved=0
+                AND account IN (SELECT id FROM accounts WHERE owner=?)""",
+                (query["data"][6:],time.time(),chat["id"])).rowcount
+        telegram("editMessageText", chat_id=chat["id"], message_id=msg["message_id"],
+                 text="Вход подтверждён. Вернись в DwelGram." if changed else "Запрос недействителен.")
+        return
     content, rows = screen(db, chat["id"], query.get("data"))
     params = dict(chat_id=chat["id"], text=content, reply_markup={"inline_keyboard":[
         [dict(text=t, callback_data=a) for t,a in row] for row in rows]})

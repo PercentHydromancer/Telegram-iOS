@@ -13,16 +13,16 @@ import bot
 
 app = FastAPI(docs_url=None, redoc_url=None)
 lock = Lock()
-pending = {}
+
 rates = defaultdict(deque)
 
 
 class Number(BaseModel):
-    number: str = Field(pattern=r"^\+(7|380|888)-DG-[0-9]{8}$")
+    number: str = Field(pattern=r"^\+(7|380|888)(?:-DG-)?[0-9]{8}$")
 
 
 class Login(Number):
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    ticket: str = Field(min_length=30,max_length=64)
 
 
 class Letter(Number):
@@ -33,16 +33,13 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-@app.post("/code")
+@app.post("/approve")
 def issue(data: Number, request: Request):
     now = time.monotonic()
     with lock, closing(bot.connect()) as db:
         for key in list(rates):
             if rates[key][-1] <= now - 600:
                 del rates[key]
-        for key in list(pending):
-            if pending[key][1] <= now:
-                del pending[key]
         for key, limit in [(("ip",request.client.host),30), ("all",300), (data.number,4)]:
             times = rates[key]
             while times and times[0] <= now - 600:
@@ -51,33 +48,33 @@ def issue(data: Number, request: Request):
                 raise HTTPException(429)
             times.append(now)
         row = db.execute("SELECT owner FROM accounts WHERE id=?", (data.number,)).fetchone()
-        if not row:
-            return {"ok":True}
-        code = f"{secrets.randbelow(1000000):06}"
-        pending[data.number] = [code, now+300, 5]
-    try:
-        bot.telegram("sendMessage", chat_id=row[0], protect_content=True,
-                     text=f"Код входа в DwelGram для {data.number} — {code}. Действует 5 минут. Никому его не сообщай.")
-    except Exception:
-        with lock:
-            if pending.get(data.number, [None])[0] == code:
-                del pending[data.number]
-        raise HTTPException(503) from None
-    return {"ok":True}
+        ticket = secrets.token_urlsafe(24)
+        with db:
+            db.execute("DELETE FROM approvals WHERE expires<=? OR account=?", (time.time(), data.number))
+            if row:
+                db.execute("INSERT INTO approvals(ticket,account,expires) VALUES(?,?,?)",
+                           (digest(ticket),data.number,time.time()+300))
+    if row:
+        try:
+            bot.telegram("sendMessage", chat_id=row[0], protect_content=True,
+                         text=f"Вход в DwelGram для {data.number}. Подтверди только свой запрос на доверенном сервере в течение 5 минут.",
+                         reply_markup={"inline_keyboard":[[{"text":"Подтвердить вход","callback_data":"allow:"+digest(ticket)[:48]}]]})
+        except Exception:
+            raise HTTPException(503) from None
+    return {"ticket":ticket}
 
 
 @app.post("/login")
 def login(data: Login):
-    with lock:
-        item = pending.get(data.number)
-        if not item or item[1] <= time.monotonic() or item[2] <= 0:
-            raise HTTPException(401)
-        item[2] -= 1
-        if not secrets.compare_digest(item[0], data.code):
-            raise HTTPException(401)
-        del pending[data.number]
     token = secrets.token_urlsafe(32)
     with closing(bot.connect()) as db, db:
+        used = db.execute("""DELETE FROM approvals WHERE ticket=? AND account=?
+                            AND approved=1 AND expires>?""",
+                          (digest(data.ticket),data.number,time.time())).rowcount
+        if not used:
+            raise HTTPException(401)
+        db.execute("INSERT OR IGNORE INTO collectibles(account,animation) VALUES(?,?)",
+                   (data.number,secrets.choice(["GiftUpgraded","GiftUnpack","PremiumStar"])))
         db.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
         db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token),data.number,int(time.time())+86400))
     return {"token":token}
@@ -132,7 +129,8 @@ def profile(authorization: str = Header(""), number: str | None = None):
         if not db.execute("SELECT 1 FROM accounts WHERE id=?", (target,)).fetchone():
             raise HTTPException(404)
         admin = is_admin(db, target)
-        return {"number": target, "title": "Разработчик" if admin else None,
+        gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
+        return {"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
                 "canAdmin": admin and target == user}
 
 

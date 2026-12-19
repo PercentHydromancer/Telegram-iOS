@@ -13,10 +13,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: |
-            Telegram/Telegram-iOS
-            submodules/AvatarPlaceholderColors
-            DwelGram
       - run: bash DwelGram/ipa.sh
       - uses: actions/upload-artifact@v4
         with:

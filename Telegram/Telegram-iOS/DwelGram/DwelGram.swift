@@ -24,6 +24,8 @@ struct DwelProfile: Identifiable, Decodable {
     let number: String
     let title: String?
     let canAdmin: Bool
+    let serial: Int?
+    let animation: String?
     var id: String { number }
 }
 
@@ -58,6 +60,12 @@ struct ProfileCard: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical)
                 }
+                if let serial = profile.serial, let animation = profile.animation {
+                    Section("Коллекция DwelGram") {
+                        DwelMotion(name: animation).frame(height: 140)
+                        Text("Подарок №\(serial)")
+                    }
+                }
                 if profile.canAdmin, let stats {
                     Section("Администратор DwelGram") {
                         LabeledContent("Аккаунты", value: String(stats.accounts))
@@ -83,7 +91,7 @@ struct Messenger: View {
     @State private var stats: DwelStats?
     @AppStorage("dwelServer") private var server = ""
     @State private var number = ""
-    @State private var code = ""
+    @State private var ticket = ""
     @State private var token = ""
     @State private var peer = ""
     @State private var draft = ""
@@ -121,9 +129,9 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
-            let reasons = [401:"Код неверен или истёк срок входа.", 404:"Номер не найден.",
+            let reasons = [401:"Подтверди вход в боте. Запрос действует пять минут.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
-                           503:"Не удалось доставить код через бота."]
+                           503:"Не удалось отправить запрос через бота."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
                 NSLocalizedDescriptionKey: reasons[status] ?? "Сервер недоступен."
             ])
@@ -148,7 +156,7 @@ struct Messenger: View {
         profile = nil
         stats = nil
         token = ""; letters = []; draft = ""; peer = ""; number = ""
-        requested = false; code = ""; error = ""
+        requested = false; ticket = ""; error = ""
     }
 
     func run(_ action: @escaping @MainActor () async throws -> Void) {
@@ -178,34 +186,36 @@ struct Messenger: View {
         NavigationStack {
             List {
                 if token.isEmpty {
+                    DwelMotion(name: "IntroPhone").frame(height: 130)
+                    NavigationLink("Анимации") { MotionGallery() }
                     Section("Сервер DwelGram") {
                         TextField("https://…", text: $server)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .onChange(of: server) { _ in requested = false; code = "" }
-                        Text("Вводи код только на доверенном сервере.").font(.caption)
+                            .onChange(of: server) { _ in requested = false; ticket = "" }
+                        Text("Используй только доверенный сервер.").font(.caption)
                     }
                     Section("Вход в DwelGram") {
                         Text("Отправь /start боту и скопируй номер из раздела «Номера».")
-                        TextField("+888-DG-12345678", text: $number)
+                        TextField("+788394939", text: $number)
                             .autocorrectionDisabled().textInputAutocapitalization(.characters)
-                            .onChange(of: number) { _ in requested = false; code = "" }
-                        Button(requested ? "Запросить код повторно" : "Получить код в боте") {
+                            .onChange(of: number) { _ in requested = false; ticket = "" }
+                        Button(requested ? "Повторить запрос" : "Подтвердить через бота") {
                             run {
-                                _ = try await request("code", ["number":number])
+                                let data = try await request("approve", ["number":number])
+                                ticket = try JSONDecoder().decode([String:String].self, from: data)["ticket"] ?? ""
                                 requested = true
                             }
                         }.disabled(number.isEmpty)
                         if requested {
-                            TextField("6 цифр из бота", text: $code).keyboardType(.numberPad)
+                            Text("В боте нажми «Подтвердить вход», затем вернись сюда.")
                             Button("Войти") {
                                 run {
-                                    let data = try await request("login", ["number":number,"code":code])
-                                    let result = try JSONDecoder().decode([String:String].self, from: data)
-                                    token = result["token"] ?? ""
-                                    code = ""
+                                    let data = try await request("login", ["number":number,"ticket":ticket])
+                                    token = try JSONDecoder().decode([String:String].self, from: data)["token"] ?? ""
+                                    ticket = ""
                                     try await refresh()
                                 }
-                            }.disabled(code.count != 6)
+                            }
                         }
                     }
                 } else {
