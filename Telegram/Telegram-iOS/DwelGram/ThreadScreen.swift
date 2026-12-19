@@ -91,6 +91,19 @@ struct ThreadScreen: View {
     @State private var sending = false
     @State private var more = false
     @State private var generation = 0
+    @State private var nearEnd=true
+    @State private var shop=false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    private var canGift:Bool {address.hasPrefix("+") && draft.isEmpty && editing==nil}
+    @ViewBuilder private func entry(_ item:Letter,_ index:Int)->some View {
+        if index==0 || !Calendar.current.isDate(Date(timeIntervalSince1970:Double(item.sent)),inSameDayAs:Date(timeIntervalSince1970:Double(messages[index-1].sent))) {
+            DayMarker(seconds:item.sent)
+        }
+        if item.delivery != nil,let route=GiftRoute.parse(item.body) {
+            TransferCard(letter:item,mine:item.sender==user,route:route,api:api).id(item.id)
+        } else {bubble(item,index:index).id(item.id)}
+    }
+
 
     func load(older: Bool = false) async {
         generation += 1
@@ -178,7 +191,7 @@ struct ThreadScreen: View {
                     }
                 } else if AnimatedLine.supported(item.body) {
                     AnimatedLine(text:item.body)
-                } else if !item.body.isEmpty && !(item.photo==1 && item.body=="Стикер") { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
+                } else if !item.body.isEmpty && !(item.photo==1 && item.body=="Стикер") { RichMessage(source:item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
                     if mine {Image(systemName:"checkmark")}
@@ -210,14 +223,21 @@ struct ThreadScreen: View {
                     LazyVStack(spacing: 3) {
                         if more { Button("Ранее") { Task { await load(older: true) } } }
                         ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in
-                            if item.delivery != nil,let route=GiftRoute.parse(item.body) {
-                                TransferCard(letter:item,mine:item.sender==user,route:route,api:api).id(item.id)
-                            } else {bubble(item,index:index).id(item.id)}
+                            entry(item,index)
                         }
+                        Color.clear.frame(height:1).id("end").onAppear{nearEnd=true}.onDisappear{nearEnd=false}
                     }.padding(.horizontal,10).padding(.vertical,8)
                 }
                 .onChange(of: messages.last?.id) { id in
-                    if let id { reader.scrollTo(id, anchor: .bottom) }
+                    if id != nil && (nearEnd || messages.last?.sender==user) { reader.scrollTo("end", anchor: .bottom) }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment:.bottomTrailing) {
+                    if !nearEnd && !messages.isEmpty {
+                        Button {withAnimation(reduce ? nil:.easeOut(duration:0.23)){reader.scrollTo("end",anchor:.bottom)}} label:{
+                            Image(systemName:"chevron.down").font(.title3).foregroundStyle(.primary).frame(width:44,height:44).floatingCapsule()
+                        }.padding(.trailing,14).accessibilityLabel("К последнему сообщению")
+                    }
                 }
                 .refreshable { await load() }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -267,14 +287,16 @@ struct ThreadScreen: View {
                             .font(.body).lineLimit(1...5).focused($typing)
                             .onChange(of:typing){ value in if value {emojiShown=false} }
                     }
-                    .padding(.leading,14).padding(.trailing,40).padding(.vertical,8)
+                    .padding(.leading,14).padding(.trailing,78).padding(.vertical,8)
                     .overlay(alignment:.trailing) {
-                        Button {
-                            typing=false
-                            emojiShown.toggle()
-                        } label:{
-                            bundledArt("DGAccessoryIconStickers").renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).foregroundColor(.secondary).frame(width:40,height:40)
-                        }.accessibilityLabel("Эмодзи")
+                        HStack(spacing:0){
+                            if canGift {
+                                Button {shop=true} label:{Image(systemName:"gift").font(.title3).frame(width:38,height:40)}.accessibilityLabel("Отправить подарок")
+                            } else {FormatDraft(draft:$draft)}
+                            Button {typing=false;withAnimation(reduce ? nil:.easeInOut(duration:0.2)){emojiShown.toggle()}} label:{
+                                bundledArt("DGAccessoryIconStickers").renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).frame(width:40,height:40)
+                            }.accessibilityLabel("Эмодзи")
+                        }.foregroundStyle(.secondary)
                     }
                     .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
                 if editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
@@ -311,8 +333,13 @@ struct ThreadScreen: View {
             if jpeg.count <= 2100000 { attachment = jpeg }
             else { feedback = "Фотография слишком большая." }
         }.navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color(uiColor:.systemBackground),for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
+        .toolbarBackground(.ultraThinMaterial,for:.navigationBar)
+        .sheet(isPresented:$shop,onDismiss:{Task{await load()}}){
+            NavigationStack {
+                GiftShop(api:api,number:address,name:displayName ?? displayPhone(address),avatar:avatar)
+                    .toolbar{ToolbarItem(placement:.cancellationAction){Button("Закрыть"){shop=false}}}
+            }
+        }
         .toolbar {
             ToolbarItem(placement:.navigationBarTrailing) {
                 if !address.hasPrefix("@") && address != user {

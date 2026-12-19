@@ -453,7 +453,7 @@ struct Messenger: View {
         List {
             Section {
                 VStack(spacing:8) {
-                    if let me {ZoomPortrait(person:me)}
+                    if let me {ZoomPortrait(diameter:100,person:me)}
                     HStack {Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold));StatusMark(emoji:me?.emoji)}
                     Text(displayPhone(number) + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
                 }.padding(.top,6).padding(.bottom,20).frame(maxWidth:.infinity).listRowBackground(Color.clear)
@@ -608,7 +608,7 @@ struct Messenger: View {
                             if let address=value["address"] {resolved=address;showResolved=true}
                         }
                     }
-                } else if !peer.isEmpty { NavigationLink("Открыть") { thread(peer) } }
+                } else if !peer.isEmpty { NavigationLink("Открыть") { thread(peer.hasPrefix("+") ? compactPhone(peer):peer) } }
             }
             if (!folders || folder==0 || folder==4) && (search.isEmpty || "botfather".contains(search.lowercased())) {
                 if !archive {

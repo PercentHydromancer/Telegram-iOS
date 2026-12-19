@@ -42,7 +42,7 @@ struct TabStrip:View {
                         }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(selected==i ? .isSelected : [])
             }
-        }.padding(4).background(.regularMaterial,in:Capsule())
+        }.padding(4).floatingCapsule()
             .overlay(Capsule().stroke(.white.opacity(0.65),lineWidth:0.7))
             .shadow(color:.black.opacity(0.09),radius:14,y:4)
             .padding(.horizontal,20).padding(.bottom,3)

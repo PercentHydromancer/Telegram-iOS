@@ -5,6 +5,7 @@ typealias DwelAPI = (String,[String:String]?) async throws -> Data
 
 @available(iOS 16.0,*)
 struct ZoomPortrait:View {
+    var diameter:CGFloat=120
     let person:DwelProfile
     @State private var showing=false
     @State private var result=""
@@ -25,11 +26,11 @@ struct ZoomPortrait:View {
     }
     @GestureState private var stretch:CGFloat=0
     var body:some View {
-        Portrait(name:person.display,avatar:person.avatar,side:120,identity:person.number)
+        Portrait(name:person.display,avatar:person.avatar,side:diameter,identity:person.number)
             .scaleEffect(1+min(abs(stretch)/350,0.28))
             .onTapGesture{showing=true}
             .simultaneousGesture(DragGesture(minimumDistance:12).updating($stretch){v,s,_ in s=v.translation.height}
-                .onEnded{v in if abs(v.translation.height)>45 {showing=true}})
+                .onEnded{v in if v.translation.height>55 {showing=true}})
             .animation(.spring(response:0.28,dampingFraction:0.84),value:stretch)
             .accessibilityLabel("Открыть фотографию")
             .fullScreenCover(isPresented:$showing) {
