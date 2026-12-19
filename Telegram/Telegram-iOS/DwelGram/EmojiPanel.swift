@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum DwelEmoji {
+    static let categoryAnimations=["smiles","animals","food","activity","places","objects","symbols","flags"]
     static let tabs=["😀","🐶","🍏","⚽️","🚗","⌚️","🩷","🏳️"]
     static let groups:[[String]] = {
         guard let file=Bundle.main.url(forResource:"DwelEmoji",withExtension:"txt"),
@@ -11,7 +12,10 @@ enum DwelEmoji {
             block.components(separatedBy:"\"").enumerated().compactMap { index,value in index%2==1 && !value.isEmpty ? value:nil }
         }
     }()
-    static let animated=["👋":"HandWaveEmoji","✨":"SparklesEmoji","💤":"ZzzEmoji","🗺️":"MapEmoji","✍️":"WriteEmoji","🔗":"MessageLinkEmoji","⭐":"PremiumStar","🎁":"GiftUnpack","🔥":"anim_flame_1"]
+    static let animated=["👋":"HandWaveEmoji","✨":"SparklesEmoji","💤":"ZzzEmoji","🗺️":"MapEmoji","✍️":"WriteEmoji","🔗":"MessageLinkEmoji","⭐":"PremiumStar","🎁":"GiftUnpack","🔥":"anim_flame_1",
+        "🎂":"Cake","💎":"Diamond","🎉":"Celebrate","🎲":"Dice_Rolling",
+        "⚽️":"Football_Bouncing","🏀":"Basketball_Bouncing","🎳":"Bowling_Aiming",
+        "🎯":"Darts_Aiming","🚓":"PoliceCar","📍":"Location","🔍":"Loupe"]
 }
 
 @available(iOS 16.0,*)
@@ -23,7 +27,7 @@ struct EmojiPanel:View {
         VStack(spacing:6) {
             HStack(spacing:0) {
                 ForEach(DwelEmoji.tabs.indices,id:\.self) { i in
-                    Button {tab=i} label:{Text(DwelEmoji.tabs[i]).frame(maxWidth:.infinity,minHeight:32).background(tab==i ? Color.blue.opacity(0.16):.clear,in:Circle())}
+                    Button {tab=i} label:{DwelMotion(name:"emojicat_"+DwelEmoji.categoryAnimations[i]).frame(width:24,height:24).allowsHitTesting(false).accessibilityLabel(DwelEmoji.tabs[i]).frame(maxWidth:.infinity,minHeight:32).background(tab==i ? Color.blue.opacity(0.16):.clear,in:Circle())}
                 }
                 Button {tab=8} label:{Image(systemName:"star.fill").foregroundColor(.purple).frame(width:30)}
                 Button {shown=false} label:{Image(systemName:"xmark.circle.fill").foregroundColor(.secondary)}

@@ -16,7 +16,7 @@ struct ProfileQR:View {
             if let code {
                 Image(uiImage:code).interpolation(.none).resizable().scaledToFit().frame(width:240,height:240).padding().background(.white,in:RoundedRectangle(cornerRadius:20))
             }
-            Text(number).font(.title2.bold()).textSelection(.enabled)
+            Text(displayPhone(number)).font(.title2.bold()).textSelection(.enabled)
             ShareLink(item:"DwelGram "+number){Label("Поделиться номером",systemImage:"square.and.arrow.up")}
         }.presentationDetents([.medium,.large])
     }

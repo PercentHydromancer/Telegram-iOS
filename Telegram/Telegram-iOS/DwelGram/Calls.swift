@@ -26,7 +26,7 @@ struct Calls:View {
     func missed(_ letter:Letter)->Bool {
         letter.recipient==user && letter.joined==nil && Date().timeIntervalSince1970-Double(letter.sent)>60
     }
-    func name(_ n:String)->String {contacts[n] ?? peers[n]?.display ?? n}
+    func name(_ n:String)->String {contacts[n] ?? peers[n]?.display ?? displayPhone(n)}
     var numbers:[String] {
         Set(Array(contacts.keys)+Array(peers.keys)+letters.map{$0.address(for:user)})
             .filter{$0.hasPrefix("+") && $0 != user}
@@ -54,7 +54,7 @@ struct Calls:View {
                     } label:{
                         HStack(spacing:10) {
                             Image(systemName:letter.sender==user ? "phone.arrow.up.right.fill":"phone.arrow.down.left.fill").foregroundColor(.secondary).font(.caption)
-                            Portrait(name:name(n),avatar:peers[n]?.avatar,side:40)
+                            Portrait(name:name(n),avatar:peers[n]?.avatar,side:40,identity:n)
                             VStack(alignment:.leading) {
                                 Text(name(n)).font(.headline).foregroundColor(missed(letter) ? .red : .primary)
                                 Text(letter.sender==user ? "Исходящий" : missed(letter) ? "Пропущенный" : "Входящий").foregroundStyle(.secondary)
@@ -80,7 +80,7 @@ struct Calls:View {
                     Button("Ввести номер"){recipient="+";choosing=false}
                     ForEach(numbers.filter{search.isEmpty || name($0).localizedCaseInsensitiveContains(search) || $0.contains(search)},id:\.self) {n in
                         Button {recipient=n;choosing=false} label:{
-                            HStack {Portrait(name:name(n),avatar:peers[n]?.avatar);Text(name(n)).foregroundStyle(.primary)}
+                            HStack {Portrait(name:name(n),avatar:peers[n]?.avatar,identity:n);Text(name(n)).foregroundStyle(.primary)}
                         }
                     }
                 }.searchable(text:$search,prompt:"Поиск").navigationTitle("Новый звонок")
@@ -98,7 +98,7 @@ struct Calls:View {
             }
         }
         .alert("Звонок через Jitsi Meet",isPresented:$show) {
-            TextField("Номер DwelGram",text:$recipient)
+            TextField("Номер DwelGram",text:Binding(get:{displayPhone(recipient)},set:{recipient=compactPhone($0)}))
             Button("Пригласить") {
                 sending=true
                 Task { @MainActor in

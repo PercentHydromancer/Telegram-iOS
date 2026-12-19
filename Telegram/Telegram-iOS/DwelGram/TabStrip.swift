@@ -25,7 +25,7 @@ struct TabStrip:View {
                     VStack(spacing:2) {
                         Group {
                             if i==1,let person {
-                                Portrait(name:person.name ?? person.number,avatar:person.avatar,side:25)
+                                Portrait(name:person.display,avatar:person.avatar,side:25,identity:person.number)
                             } else if active==i {
                                 DwelMotion(name:symbols[i]).id(i)
                             } else {

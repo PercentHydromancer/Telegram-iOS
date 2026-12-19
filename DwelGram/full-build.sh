@@ -48,4 +48,7 @@ done
 unzip -p "$ipa" Payload/DwelGram.app/DwelGram > "$RUNNER_TEMP/dwel-binary"
 xcrun lipo "$RUNNER_TEMP/dwel-binary" -verify_arch arm64
 xcrun vtool -show-build "$RUNNER_TEMP/dwel-binary" | grep -E 'platform IOS$'
+bytes=$(stat -f %z "$ipa")
+echo "ARM64 archive bytes $bytes"
+if ((bytes > 160000000)); then echo "Archive exceeds 160 MB"; exit 1; fi
 cp "$ipa" DwelGram-unsigned.ipa

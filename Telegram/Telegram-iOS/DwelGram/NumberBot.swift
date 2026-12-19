@@ -70,7 +70,7 @@ struct NumberBot: View {
                     }
                     if section == "Номера" {
                         if let number = result["number"] {
-                            Text("Ваш номер DwelGram\n" + number + "\nЗавершите регистрацию в течение 30 минут на этом устройстве.")
+                            Text("Ваш номер DwelGram\n" + displayPhone(number) + "\nЗавершите регистрацию в течение 30 минут на этом устройстве.")
                                 .textSelection(.enabled).padding().background(.background,in:RoundedRectangle(cornerRadius:16))
                             Button("Использовать номер") { accept(code,result) }.buttonStyle(.borderedProminent)
                         } else {

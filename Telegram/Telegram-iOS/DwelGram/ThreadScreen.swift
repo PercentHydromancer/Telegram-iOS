@@ -18,10 +18,10 @@ struct DialogLine: View {
     var body: some View {
         let address = item.address(for: user)
         HStack(spacing: 12) {
-            Portrait(name:name?.isEmpty == false ? name! : address,avatar:avatar,side:60)
+            Portrait(name:name?.isEmpty == false ? name! : address,avatar:avatar,side:60,identity:address)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(name?.isEmpty == false ? name! : String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0))).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                    Text(name?.isEmpty == false ? name! : displayPhone(String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0)))).font(.system(size:16,weight:.semibold)).lineLimit(1)
                     if item.verified==true {BadgeMark()}
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
@@ -120,7 +120,7 @@ struct ThreadScreen: View {
         let below=index+1<messages.count && messages[index+1].sender==item.sender && messages[index+1].sent-item.sent<600
         let mine = item.sender == user
         return VStack(alignment: .leading, spacing: 4) {
-            if !mine && address.hasPrefix("#") { Text(item.sender).font(.caption.bold()).foregroundColor(.blue) }
+            if !mine && address.hasPrefix("#") { Text(displayPhone(item.sender)).font(.caption.bold()).foregroundColor(.blue) }
             if item.voice==1 {
                 VoicePlayer {try await voiceData(item.id)}
             }
@@ -129,7 +129,7 @@ struct ThreadScreen: View {
             }
             if let excerpt=item.excerpt {
                 VStack(alignment:.leading,spacing:2) {
-                    Text(item.author==user ? "Вы" : (item.author ?? address)).font(.subheadline.bold()).foregroundColor(mine ? .green : .orange)
+                    Text(item.author==user ? "Вы" : displayPhone(item.author ?? address)).font(.subheadline.bold()).foregroundColor(mine ? .green : .orange)
                     Text(excerpt.isEmpty ? "Фотография" : excerpt).lineLimit(2).font(.subheadline)
                 }.padding(6).background((mine ? Color.green : .orange).opacity(0.13))
                 .overlay(alignment:.leading){Rectangle().fill(mine ? Color.green : .orange).frame(width:3)}.clipShape(RoundedRectangle(cornerRadius:5))
@@ -145,7 +145,7 @@ struct ThreadScreen: View {
                         }
                     }
                 } else if let animation=DwelEmoji.animated[item.body] {
-                    DwelMotion(name:animation).frame(width:90,height:90).accessibilityLabel(item.body)
+                    DwelMotion(name:animation).id(animation).frame(width:90,height:90).accessibilityLabel(item.body)
                 } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
@@ -274,13 +274,13 @@ struct ThreadScreen: View {
             }
             ToolbarItem(placement:.principal) {
                 Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    HStack(spacing:4){ Text(displayName?.isEmpty == false ? displayName! : address).font(.headline);if verified {BadgeMark()} }.foregroundStyle(Color.primary)
+                    HStack(spacing:4){ Text(displayName?.isEmpty == false ? displayName! : displayPhone(address)).font(.headline);if verified {BadgeMark()} }.foregroundStyle(Color.primary)
                         .lineLimit(1).padding(.horizontal,22).frame(height:40).background(.regularMaterial,in:Capsule())
                 }
             }
             ToolbarItem(placement:.navigationBarTrailing) {
                 Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    Portrait(name:displayName ?? address,avatar:avatar,side:38).overlay(Circle().stroke(.white,lineWidth:2))
+                    Portrait(name:displayName ?? address,avatar:avatar,side:38,identity:address).overlay(Circle().stroke(.white,lineWidth:2))
                 }.disabled(!address.hasPrefix("+"))
             }
         }

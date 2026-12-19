@@ -19,13 +19,21 @@ struct Portrait: View {
     let name:String
     var avatar:String? = nil
     var side:CGFloat = 42
+    var identity:String? = nil
+    private var initials:String {
+        let words=name.drop(while:{"!#@".contains($0)}).split(whereSeparator:{$0.isWhitespace})
+        guard let first=words.first?.first else{return ""}
+        let second=words.count>1 ? words.last?.first : nil
+        if let second,first.isLetter,second.isLetter {return String([first,second]).uppercased()}
+        return String(first).uppercased()
+    }
     var body: some View {
         Group {
             if let avatar,let data = Data(base64Encoded:avatar),let image = UIImage(data:data) {
                 Image(uiImage:image).resizable().scaledToFill()
             } else {
-                Circle().fill(peerGradient(name))
-                    .overlay(Text(name.hasPrefix("+") ? String(name.suffix(2)) : String(name.prefix(1)).uppercased()).font(.system(size:side*0.39,weight:.medium)).foregroundStyle(.white))
+                Circle().fill(peerGradient(identity ?? name))
+                    .overlay(Group {if name.hasPrefix("+") || initials.isEmpty {Image(systemName:"person.fill")} else {Text(initials)}}.font(.system(size:side*0.39,weight:.medium)).foregroundStyle(.white))
             }
         }.frame(width:side,height:side).clipShape(Circle())
     }
@@ -51,7 +59,7 @@ struct ProfileEditor:View {
                 Section {
                     PhotosPicker(selection:$photo,matching:.images) {
                         VStack(spacing:10) {
-                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:100)
+                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:100,identity:person.number)
                             Text("Изменить фотографию")
                         }.frame(maxWidth:.infinity)
                     }
@@ -68,7 +76,7 @@ struct ProfileEditor:View {
                  } footer:{PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility"))}
                 BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
                 Section {
-                    HStack {MenuTitle("Номер","Phone");Spacer();Text(person.number).foregroundStyle(.secondary)}
+                    HStack {MenuTitle("Номер","Phone");Spacer();Text(displayPhone(person.number)).foregroundStyle(.secondary)}
                     NavigationLink {
                         Form {TextField("имя",text:bind("handle")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Имя пользователя")
                     } label:{HStack {MenuTitle("Имя пользователя","Link").layoutPriority(1);Spacer();Text(fields["handle"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
@@ -153,13 +161,13 @@ struct People:View {
                 ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
                     NavigationLink {chat(n)} label:{
                         HStack(spacing:12) {
-                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar).task(id:n){await load(n)}
+                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar,identity:n).task(id:n){await load(n)}
                             VStack(alignment:.leading) {
-                                Text(saved[n] ?? n).font(.headline)
+                                Text(saved[n] ?? displayPhone(n)).font(.headline)
                                 if let seen=peers[n]?.lastSeen {
                                     if Date().timeIntervalSince1970-Double(seen)<60 {Text("в сети").foregroundColor(.accentColor).font(.subheadline)}
                                     else {Text("был(а) \(Date(timeIntervalSince1970:Double(seen)),style:.relative) назад").foregroundStyle(.secondary).font(.subheadline)}
-                                } else {Text(n).foregroundStyle(.secondary).font(.subheadline)}
+                                } else {Text(displayPhone(n)).foregroundStyle(.secondary).font(.subheadline)}
                             }
                         }
                     }
@@ -172,7 +180,7 @@ struct People:View {
         }
         .alert("Новый контакт",isPresented:$adding) {
             TextField("Имя",text:$name)
-            TextField("Номер DwelGram",text:$address).keyboardType(.phonePad)
+            TextField("Номер DwelGram",text:Binding(get:{displayPhone(address)},set:{address=compactPhone($0)})).keyboardType(.phonePad)
             Button("Добавить") {
                 var values=records
                 values[user,default:[:]][address]=name

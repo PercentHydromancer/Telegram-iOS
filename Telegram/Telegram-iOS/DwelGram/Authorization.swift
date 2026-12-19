@@ -85,16 +85,14 @@ struct AuthorizationFlow: View {
             HStack(spacing: 15) {
                 Text(prefix).frame(width: 56)
                 Divider().frame(height: 28)
-                    TextField("Номер", text: $digits)
-                        .keyboardType(.numberPad)
-                        .onChange(of: digits) { raw in
+                    TextField("Номер",text:Binding(get:{groupedDigits(digits)},set:{raw in
                             var value = raw.filter { $0.isASCII && $0.isNumber }
                             if let code = prefixes.first(where: { value.count == $0.count + 7 && value.hasPrefix($0.dropFirst()) }) {
                                 prefix = code
                                 value = String(value.suffix(8))
                             }
                             digits = String(value.prefix(8))
-                        }
+                        })).keyboardType(.numberPad)
             }.padding(.horizontal, 12).frame(height: 56)
         }
         .font(.system(size: 20))
@@ -131,7 +129,7 @@ struct AuthorizationFlow: View {
                             .id(page).frame(width: 100, height: 100).clipped()
                         Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Введите пароль"))
                             .font(.system(size: 28, weight: .bold))
-                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + number))
+                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + displayPhone(number)))
                             .multilineTextAlignment(.center).frame(maxWidth: 290)
                         if page == 1 {
                             phone.padding(.top, 12)

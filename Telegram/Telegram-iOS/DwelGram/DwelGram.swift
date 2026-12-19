@@ -98,22 +98,13 @@ struct ProfileCard: View {
             List {
                 Section {
                     VStack(spacing: 12) {
-                        let index = profile.number.utf8.reduce(0) { $0 + Int($1) } % avatarPlaceholderGradientColors.count
-                        let colors = avatarPlaceholderGradientColors[index].map { Color(uiColor: $0) }
-                        if let raw = profile.avatar, let bytes = Data(base64Encoded: raw), let image = UIImage(data: bytes) {
-                            Image(uiImage:image).resizable().frame(width:96,height:96).clipShape(Circle())
-                        } else {
-                        Circle()
-                            .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
-                            .frame(width: 96, height: 96)
-                            .overlay(Text(String(profile.number.suffix(2))).font(.largeTitle.bold()).foregroundColor(.white))
-                        }
+                        Portrait(name:profile.display.isEmpty ? profile.number : profile.display,avatar:profile.avatar,side:96,identity:profile.number)
                         if !profile.display.isEmpty { Text(profile.display).font(.title2.bold()).foregroundColor(profile.color) }
                         if let handle=profile.handle { Text("@"+handle) }
                         if let date=profile.birthday,!date.isEmpty {Label(BirthValue(date).display,systemImage:"birthday.cake")}
                         if let bio=profile.bio,!bio.isEmpty {Text(bio)}
                         if let channel=profile.channel,!channel.isEmpty {Text(channel)}
-                        Text(profile.number).font(.headline).textSelection(.enabled)
+                        Text(displayPhone(profile.number)).font(.headline).textSelection(.enabled)
                         if let title = profile.title {
                             Label(title, systemImage: "checkmark.seal.fill")
                                 .font(.subheadline.bold()).foregroundColor(.blue)
@@ -419,9 +410,9 @@ struct Messenger: View {
         List {
             Section {
                 VStack(spacing:8) {
-                    Portrait(name:me?.name ?? number,avatar:me?.avatar,side:100)
+                    Portrait(name:me?.display ?? number,avatar:me?.avatar,side:100,identity:number)
                     Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold))
-                    Text(number + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
+                    Text(displayPhone(number) + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
                 if settingsSearch {TextField("Поиск по настройкам",text:$settingText)}
                 if showSetting("Изменить фотографию") {
@@ -564,7 +555,7 @@ struct Messenger: View {
                         Button {toggle(address,$archived)} label:{Image(systemName:archive ? "tray.and.arrow.up":"archivebox")}.buttonStyle(.borderless)
                     } else if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
                 }
-                .task(id:address){await loadPeer(address)}
+                .task(id:address){await loadPeer(address,force:true)}
                 .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:14))
                 .listRowBackground(pinned.contains(address) ? Color(uiColor:.secondarySystemBackground) : Color(uiColor:.systemBackground))
                 .swipeActions(edge:.leading) {
@@ -639,8 +630,9 @@ struct Messenger: View {
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
-                    peers["+700000001"]=DwelProfile(number:"+700000001",name:"Аня",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
+                    peers["+700000001"]=DwelProfile(number:"+700000001",name:"Анна",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,surname:"Соколова",lastSeen:Int(Date().timeIntervalSince1970))
                     peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
+                    invitations=[Letter(id:10,sent:Int(Date().timeIntervalSince1970)-200,photo:nil,sender:number,recipient:"+700000001",body:Calls.base+UUID().uuidString)]
                     token="simulator-preview"
                     editor=mode=="-DwelSampleedit" || mode=="-DwelSamplebirthday"
                     return
@@ -693,7 +685,7 @@ struct Messenger: View {
             .alert("Твой номер DwelGram", isPresented: $issued) {
                 Button("Скопировать") { UIPasteboard.general.string = number }
                 Button("Готово", role: .cancel) {}
-            } message: { Text(number + "\nСохрани номер для следующего входа.") }
+            } message: { Text(displayPhone(number) + "\nСохрани номер для следующего входа.") }
             .sheet(item: $profile) { selected in
                 ProfileCard(profile: selected, stats: stats) { path, values in
                     let response = try await request(path, values)
