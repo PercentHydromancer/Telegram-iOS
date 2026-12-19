@@ -107,3 +107,16 @@ class DwelTest(unittest.TestCase):
         for kind in ("private", "group"):
             bot.handle(self.db, {"message":{"text":"/id","chat":{"id":44,"type":kind}}})
         self.telegram.assert_called_once_with("sendMessage",chat_id=44,text="Твой Telegram ID — 44")
+
+    def test_collection(self):
+        def read(owner):
+            return self.client.get("/profile",headers=self.auth(owner)).json()
+        first = read(101)
+        other = read(102)
+        self.assertNotEqual(first["serial"],other["serial"])
+        server.rates.clear()
+        self.assertEqual(first,read(101))
+
+    def test_numeric(self):
+        with patch("bot.secrets.randbelow",return_value=78394939):
+            self.assertEqual(self.number(111,"+7"),"+788394939")

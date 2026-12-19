@@ -14,7 +14,10 @@ cp -R submodules/lottie-ios/Sources "$out/Lottie"
 sed -i '' '/^import Display/d' "$out/Lottie/Public/Animation/AnimationView.swift"
 find "$out/Lottie" -name '*.swift' > "$out/sources"
 echo submodules/Display/Source/DisplayLinkAnimator.swift >> "$out/sources"
-xcrun swiftc -sdk "$sdk" -target "$target" -swift-version 5 -whole-module-optimization -emit-module -emit-module-path "$out/Lottie.swiftmodule" -emit-library -static -module-name Lottie -filelist "$out/sources" -o "$out/libLottie.a"
+files=()
+while IFS= read -r file; do files+=("$file"); done < "$out/sources"
+ls -d /Applications/Xcode*.app
+xcrun swiftc -sdk "$sdk" -target "$target" -swift-version 5 -whole-module-optimization -emit-module -emit-module-path "$out/Lottie.swiftmodule" -emit-library -static -module-name Lottie "${files[@]}" -o "$out/libLottie.a"
 xcrun swiftc -I "$out" -L "$out" -lLottie -sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -D DWEL_IPA -module-name DwelGram "$src/Application.swift" "$src"/DwelGram/*.swift "$out/Palette.swift" "$out/main.o" -framework UIKit -o "$app/DwelGram"
 python3 - "$app" <<'PY'
 import os,plistlib,sys
