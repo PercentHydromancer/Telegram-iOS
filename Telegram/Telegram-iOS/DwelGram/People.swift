@@ -29,7 +29,7 @@ struct Portrait: View {
     }
     var body: some View {
         Group {
-            if let avatar,let data = Data(base64Encoded:avatar),let image = UIImage(data:data) {
+            if let image=portraitImage(avatar) {
                 Image(uiImage:image).resizable().scaledToFill()
             } else {
                 Circle().fill(peerGradient(identity ?? name))
@@ -59,7 +59,7 @@ struct ProfileEditor:View {
                 Section {
                     PhotosPicker(selection:$photo,matching:.images) {
                         VStack(spacing:10) {
-                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:100,identity:person.number)
+                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:120,identity:person.number)
                             Text("Изменить фотографию")
                         }.frame(maxWidth:.infinity)
                     }
@@ -76,10 +76,10 @@ struct ProfileEditor:View {
                  } footer:{PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility"))}
                 BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
                 Section {
-                    HStack {MenuTitle("Номер","Phone");Spacer();Text(displayPhone(person.number)).foregroundStyle(.secondary)}
+                    NavigationLink {ProfileQR(number:person.number)} label:{HStack {MenuTitle("Номер","Phone");Spacer();Text(displayPhone(person.number)).foregroundStyle(.secondary)}}
                     NavigationLink {
                         Form {TextField("имя",text:bind("handle")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Имя пользователя")
-                    } label:{HStack {MenuTitle("Имя пользователя","Link").layoutPriority(1);Spacer();Text(fields["handle"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
+                    } label:{HStack {MenuTitle("Имя пользователя","Link").layoutPriority(1);Spacer();Text((fields["handle"] ?? "").isEmpty ? "" : "@"+(fields["handle"] ?? "")).lineLimit(1).foregroundStyle(.secondary)}}
                     Picker(selection:bind("accent")) {
                         Text("Синий").tag("blue")
                         Text("Зелёный").tag("green")
@@ -102,6 +102,7 @@ struct ProfileEditor:View {
                 }
                 if !problem.isEmpty { Text(problem).foregroundColor(.red) }
             }
+            .environment(\.defaultMinListRowHeight,52)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {GlassControl(system:"xmark",label:"Закрыть"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction) {
@@ -203,7 +204,7 @@ struct GiftSend:View {
         Button("Передать подарок") {shown=true}
             .buttonStyle(.borderless)
             .alert("Передать «"+gift+"»?",isPresented:$shown) {
-                TextField("Номер DwelGram",text:$address)
+                TextField("Номер DwelGram",text:Binding(get:{displayPhone(address)},set:{address=compactPhone($0)}))
                 Button("Передать",role:.destructive) {
                     var fields=["number":address,"gift":gift]
                     if let serial {fields["serial"]=String(serial)}

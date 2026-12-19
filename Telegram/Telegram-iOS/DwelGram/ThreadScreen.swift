@@ -49,13 +49,14 @@ struct ThreadScreen: View {
     @State private var broadcasting=false
     @State private var stream=""
     private var isSpace:Bool {address.hasPrefix("!") || address.hasPrefix("#")}
-    private func publish(_ body:String) {
+    private func publish(_ body:String,photo:Data?=nil) {
         guard !sending else{return}
         sending=true
         Task { @MainActor in
             defer {sending=false}
             do {
                 var fields=["number":address,"body":body]
+                if let photo {fields["photo"]=photo.base64EncodedString()}
                 if let reply {fields["replyTo"]=String(reply.id)}
                 try await post("messages",fields)
                 reply=nil
@@ -147,7 +148,7 @@ struct ThreadScreen: View {
                 VoicePlayer {try await voiceData(item.id)}
             }
             if item.photo == 1 {
-                ThreadPhoto(load: { try await photoData(item.id) })
+                ThreadPhoto(sticker:item.body=="Стикер",load: { try await photoData(item.id) })
             }
             if let excerpt=item.excerpt {
                 VStack(alignment:.leading,spacing:2) {
@@ -172,7 +173,7 @@ struct ThreadScreen: View {
                     }
                 } else if AnimatedLine.supported(item.body) {
                     AnimatedLine(text:item.body)
-                } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
+                } else if !item.body.isEmpty && !(item.photo==1 && item.body=="Стикер") { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
                     if mine {Image(systemName:"checkmark")}
@@ -180,7 +181,7 @@ struct ThreadScreen: View {
             }
         }
         .padding(.horizontal,10).padding(.vertical,6)
-        .background(DwelSticker.decode(item.body) != nil ? Color.clear : (mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground)),
+        .background((DwelSticker.decode(item.body) != nil || (item.photo==1 && item.body=="Стикер")) ? Color.clear : (mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground)),
                     in:BubbleContour(mine:mine,above:above,below:below,radius:radius))
         .contextMenu {
             Button("Ответить") { editing=nil; reply=item }
@@ -274,7 +275,7 @@ struct ThreadScreen: View {
                     }.disabled(recording.capturing || recording.pending || (recording.clip==nil && attachment==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                 }
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
-            if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown) {name in
+            if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown,owner:user,custom:{data in publish("Стикер",photo:data)}) {name in
                 guard editing==nil else {feedback="Завершите редактирование";return}
                 publish(DwelSticker.message(name))
             }.disabled(sending)}
@@ -295,6 +296,8 @@ struct ThreadScreen: View {
             if jpeg.count <= 2100000 { attachment = jpeg }
             else { feedback = "Фотография слишком большая." }
         }.navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color(uiColor:.systemBackground),for:.navigationBar)
+        .toolbarBackground(.visible,for:.navigationBar)
         .toolbar {
             ToolbarItem(placement:.navigationBarTrailing) {
                 if !address.hasPrefix("@") && address != user {
@@ -309,7 +312,7 @@ struct ThreadScreen: View {
             ToolbarItem(placement:.principal) {
                 Button {if address.hasPrefix("+"){showProfile()}} label:{
                     HStack(spacing:4){ Text(displayName?.isEmpty == false ? displayName! : displayPhone(address)).font(.headline);if verified {BadgeMark()} }.foregroundStyle(Color.primary)
-                        .lineLimit(1).padding(.horizontal,22).frame(height:40).background(.regularMaterial,in:Capsule())
+                        .lineLimit(1).frame(height:44)
                 }
             }
             ToolbarItem(placement:.navigationBarTrailing) {
@@ -349,6 +352,7 @@ struct ThreadScreen: View {
 }
 
 private struct ThreadPhoto: View {
+    let sticker:Bool
     @AppStorage("dwelPhotos") private var automatic = true
     @State private var requested = false
     let load: () async throws -> Data
@@ -359,7 +363,7 @@ private struct ThreadPhoto: View {
         Group {
             if let picture {
                 Image(uiImage: picture).resizable().scaledToFit()
-                    .frame(maxWidth: 250,maxHeight: 300).clipShape(RoundedRectangle(cornerRadius: 10))
+                    .frame(maxWidth:sticker ? 155:250,maxHeight:sticker ? 155:300).clipShape(RoundedRectangle(cornerRadius: 10))
             } else if !automatic && !requested {
                 Button("Загрузить фото") { requested = true }
             } else if failed {

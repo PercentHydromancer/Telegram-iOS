@@ -1,0 +1,95 @@
+import SwiftUI
+
+struct Sale:Decodable,Identifiable {
+    let serial,price:Int
+    let name,variant,seller,ref:String
+    let mine:Bool
+    var id:String {ref}
+}
+
+@available(iOS 16.0,*)
+struct Market:View {
+    let api:DwelAPI
+    @State private var sales:[Sale]?
+    @State private var selected:Sale?
+    @State private var issue=""
+    @State private var busy=false
+    @State private var search=""
+    let catalog=["Сердце","Роза","Мишка","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда"]
+    func refresh() async {
+        do {
+            sales=try JSONDecoder().decode([Sale].self,from:try await api("market",nil))
+            issue=""
+        } catch {issue=error.localizedDescription}
+    }
+    func order(_ sale:Sale) {
+        busy=true
+        Task { @MainActor in
+            defer {busy=false}
+            do {
+                if sale.mine {_ = try await api("market/list",["serial":String(sale.serial),"price":"0"])}
+                else {_ = try await api("market/buy",["ref":sale.ref])}
+                await refresh()
+                issue=sale.mine ? "Снято с продажи":"Подарок добавлен в коллекцию"
+            } catch {issue=error.localizedDescription}
+        }
+    }
+    var body:some View {
+        List {
+            if !issue.isEmpty {Text(issue)}
+            if let sales {
+                Section("На продаже · "+String(sales.count)) {
+                    ForEach(sales.filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.seller.localizedCaseInsensitiveContains(search)}) { sale in
+                        Button {selected=sale} label:{
+                            HStack {
+                                DwelMotion(name:"GiftUpgraded").frame(width:50,height:50)
+                                VStack(alignment:.leading) {
+                                    Text(sale.name+" №"+String(sale.serial)).bold()
+                                    Text(sale.variant+" · "+sale.seller).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(String(sale.price)+" ⭐")
+                            }
+                        }
+                    }
+                    if sales.isEmpty {Text("Пока никто не продаёт подарки").foregroundStyle(.secondary)}
+                }
+                Section("Коллекции DwelGram") {
+                    ForEach(catalog.filter{search.isEmpty || $0.localizedCaseInsensitiveContains(search)},id:\.self) { name in
+                        LabeledContent(name,value:String(sales.filter{$0.name==name}.count))
+                    }
+                }
+            } else if issue.isEmpty {ProgressView()}
+        }.disabled(busy).navigationTitle("Все NFT").searchable(text:$search,prompt:"Подарок или продавец")
+        .task{await refresh()}.refreshable{await refresh()}
+        .alert("Коллекционный подарок",isPresented:Binding(get:{selected != nil},set:{if !$0 {selected=nil}}),presenting:selected) { sale in
+            Button(sale.mine ? "Снять с продажи":"Купить за "+String(sale.price)+" ⭐"){order(sale)}
+            Button("Отмена",role:.cancel){}
+        } message:{sale in Text(sale.name+" №"+String(sale.serial)+" · "+sale.variant+"\nПродавец — "+sale.seller+"\nТолько внутри DwelGram, без блокчейна.")}
+    }
+}
+
+@available(iOS 16.0,*)
+struct SellEdition:View {
+    let serial:Int
+    let api:DwelAPI
+    @State private var price=""
+    @State private var show=false
+    @State private var result=""
+    var body:some View {
+        Button("Выставить на продажу"){show=true}.buttonStyle(.borderless)
+            .alert("Цена в звёздах",isPresented:$show){
+                TextField("От 1 до 1 000 000",text:$price).keyboardType(.numberPad)
+                Button("Опубликовать"){
+                    Task { @MainActor in
+                        do {
+                            _ = try await api("market/list",["serial":String(serial),"price":price])
+                            result="Выставлено за "+price+" ⭐"
+                        } catch {result=error.localizedDescription}
+                    }
+                }.disabled(!(1...1000000).contains(Int(price) ?? 0))
+                Button("Отмена",role:.cancel){}
+            } message:{Text("Имя продавца будет видно всем. Покупатель получит подарок сразу после оплаты.")}
+        if !result.isEmpty {Text(result).font(.caption)}
+    }
+}

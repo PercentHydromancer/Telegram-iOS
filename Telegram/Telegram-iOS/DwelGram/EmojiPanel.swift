@@ -22,6 +22,8 @@ enum DwelEmoji {
 struct EmojiPanel:View {
     @Binding var draft:String
     @Binding var shown:Bool
+    let owner:String
+    let custom:(Data)->Void
     let sendSticker:(String)->Void
     @State private var tab=0
     #if targetEnvironment(simulator)
@@ -39,15 +41,7 @@ struct EmojiPanel:View {
                 Button {shown=false} label:{Image(systemName:"xmark.circle.fill").foregroundColor(.secondary)}
             }}
             if stickers {
-                ScrollView {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:80))]) {
-                        ForEach(DwelSticker.names,id:\.self) { name in
-                            Button {sendSticker(name)} label:{
-                                DwelSticker(name:name).frame(width:76,height:76).contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
+                PackPanel(owner:owner,choose:sendSticker,custom:custom)
             } else {ScrollView {
                 if tab==8 {Text("Анимированные эмодзи DwelGram").font(.footnote)}
                 let values=tab==8 ? DwelEmoji.animated.keys.sorted() : (DwelEmoji.groups.indices.contains(tab) ? DwelEmoji.groups[tab] : [])
@@ -65,6 +59,6 @@ struct EmojiPanel:View {
                 Text("Эмодзи").tag(false)
                 Text("Стикеры").tag(true)
             }.pickerStyle(.segmented)
-        }.padding(9).frame(height:260).background(.regularMaterial)
+        }.padding(9).frame(height:302).background(.regularMaterial)
     }
 }

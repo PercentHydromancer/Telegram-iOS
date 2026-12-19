@@ -24,7 +24,15 @@ struct MenuGlyph:View {
     let name:String
     var tint:Int {
         switch name {
-        case "Profile":return 0xff453a
+        case "Privacy":return 0x929298
+        case "Premium":return 0x9575ff
+        case "PowerSaving":return 0xffb52b
+        case "Business":return 0xee68ac
+        case "Language":return 0xaf52de
+        case "Data":return 0x34c759
+        case "Folder":return 0x32ade6
+        case "Gift":return 0x30b9cc
+        case "Profile","Notifications":return 0xff453a
         case "Phone","ChangePhone":return 0x34c759
         case "Channel","Devices","Stars":return 0xff9f0a
         case "Brush","Appearance":return 0x32ade6
@@ -53,10 +61,10 @@ struct MenuTitle:View {
     let icon:String
     init(_ title:String,_ icon:String){self.title=title;self.icon=icon}
     var body:some View {
-        HStack(spacing:14) {
+        HStack(spacing:15) {
             MenuGlyph(name:icon)
             Text(title).foregroundColor(.primary)
-        }.frame(minHeight:32)
+        }.frame(maxWidth:.infinity,minHeight:36,alignment:.leading).contentShape(Rectangle())
     }
 }
 
@@ -122,7 +130,7 @@ struct GlassControl:View {
                     Text(text ?? label).font(.system(size:17,weight:.medium)).padding(.horizontal,12)
                 }
             }
-            .frame(minWidth:42,minHeight:42)
+            .frame(minWidth:44,minHeight:44)
             .foregroundColor(accent ? .white : .primary)
             .background {if !accent {Capsule().fill(.regularMaterial)}}
             .background(accent ? Color(dgRGB:0x008cff) : .clear,in:Capsule())

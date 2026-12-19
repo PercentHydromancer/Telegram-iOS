@@ -1,0 +1,155 @@
+import SwiftUI
+
+typealias DwelAPI = (String,[String:String]?) async throws -> Data
+
+@available(iOS 16.0,*)
+struct ZoomPortrait:View {
+    let person:DwelProfile
+    @State private var showing=false
+    @GestureState private var stretch:CGFloat=0
+    var body:some View {
+        Portrait(name:person.display,avatar:person.avatar,side:120,identity:person.number)
+            .scaleEffect(1+min(abs(stretch)/350,0.28))
+            .onTapGesture{showing=true}
+            .simultaneousGesture(DragGesture(minimumDistance:12).updating($stretch){v,s,_ in s=v.translation.height}
+                .onEnded{v in if abs(v.translation.height)>45 {showing=true}})
+            .animation(.spring(response:0.28,dampingFraction:0.84),value:stretch)
+            .accessibilityLabel("Открыть фотографию")
+            .fullScreenCover(isPresented:$showing) {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let image=portraitImage(person.avatar) {
+                        Image(uiImage:image).resizable().scaledToFit()
+                    } else {Portrait(name:person.display,side:280,identity:person.number)}
+                    VStack {
+                        HStack {
+                            Button {showing=false} label:{Image(systemName:"xmark").frame(width:48,height:48)}
+                            Spacer()
+                            if let photo=portraitImage(person.avatar) {
+                                let item=Image(uiImage:photo)
+                                ShareLink(item:item,preview:SharePreview(person.display,image:item)) {
+                                    Label("Сохранить",systemImage:"square.and.arrow.up").padding()
+                                }
+                            }
+                        }
+                        Spacer()
+                    }.foregroundColor(.white)
+                }.gesture(DragGesture().onEnded{if $0.translation.height>70 {showing=false}})
+            }
+    }
+}
+
+private let portraits=NSCache<NSString,UIImage>()
+func portraitImage(_ raw:String?)->UIImage? {
+    guard let raw,!raw.isEmpty else{return nil}
+    if let image=portraits.object(forKey:raw as NSString){return image}
+    guard let bytes=Data(base64Encoded:raw),let image=UIImage(data:bytes) else{return nil}
+    portraits.countLimit=45
+    portraits.setObject(image,forKey:raw as NSString)
+    return image
+}
+
+@available(iOS 16.0,*)
+struct ProfileDetails:View {
+    let person:DwelProfile
+    @Binding var gifts:Bool
+    @State private var qr=false
+    private func field(_ label:String,_ value:String)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled)
+        }.padding(.vertical,3)
+    }
+    private func birthday(_ raw:String)->String {
+        let v=BirthValue(raw)
+        let cal=Calendar(identifier:.gregorian)
+        guard let year=v.year,let date=cal.date(from:DateComponents(year:Int(year),month:Int(v.month),day:Int(v.day))),
+              let age=cal.dateComponents([.year],from:date,to:Date()).year else{return v.display}
+        let unit=(11...14).contains(age%100) ? "лет" : age%10==1 ? "год" : (2...4).contains(age%10) ? "года":"лет"
+        return v.display+" ("+String(age)+" "+unit+")"
+    }
+    var body:some View {
+        Section {
+            VStack(spacing:10) {
+                ZoomPortrait(person:person)
+                HStack {
+                    Text(person.display).font(.system(size:27,weight:.semibold))
+                    StatusMark(emoji:person.emoji)
+                }
+                if person.stars != nil || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
+                    Text("в сети").foregroundStyle(.secondary)
+                }
+                if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(.blue)}
+                if let stars=person.stars {
+                    Button {withAnimation{gifts=true}} label:{
+                        HStack(spacing:6) {
+                            Text("Баланс")
+                            bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
+                            Text(String(stars)).bold()
+                            Image(systemName:"chevron.right")
+                        }.font(.subheadline).padding(.horizontal,14).padding(.vertical,6).background(.regularMaterial,in:Capsule())
+                    }.buttonStyle(.plain)
+                }
+            }.frame(maxWidth:.infinity)
+        }.listRowBackground(Color.clear)
+        if let channel=person.channel,!channel.isEmpty {
+            Section("Канал"){Label(String(channel.dropFirst()),systemImage:"megaphone.fill").textSelection(.enabled)}
+        }
+        Section {
+            field("мобильный",displayPhone(person.number))
+            HStack {
+                if let handle=person.handle,!handle.isEmpty {field("имя пользователя","@"+handle).foregroundColor(.accentColor)}
+                else {Text("QR-код профиля")}
+                Spacer()
+                Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:23,height:23).padding(8)}
+                    .buttonStyle(.borderless)
+            }.sheet(isPresented:$qr){ProfileQR(number:person.number)}
+            if let raw=person.birthday,!raw.isEmpty {field("день рождения",birthday(raw))}
+            if let bio=person.bio,!bio.isEmpty {field("о себе",bio)}
+        }
+        Picker("Раздел",selection:$gifts) {
+            Text("Профиль").tag(false)
+            Text("Подарки 🎁").tag(true)
+        }.pickerStyle(.segmented).listRowBackground(Color.clear)
+    }
+}
+
+struct StatusMark:View {
+    let emoji:String?
+    var body:some View {
+        if let emoji,let name=DwelEmoji.animated[emoji] {
+            DwelMotion(name:name).id(name).frame(width:26,height:26).allowsHitTesting(false)
+        }
+    }
+}
+
+@available(iOS 16.0,*)
+struct StatusPicker:View {
+    let save:(String) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var issue=""
+    @State private var busy=false
+    func set(_ value:String) {
+        busy=true
+        Task { @MainActor in
+            defer {busy=false}
+            do {try await save(value);dismiss()} catch {issue=error.localizedDescription}
+        }
+    }
+    var body:some View {
+        ScrollView {
+            DwelMotion(name:"PremiumStar").frame(width:110,height:110)
+            Text("Эмодзи-статус").font(.title2.bold())
+            Text("Выберите анимацию рядом с именем").foregroundStyle(.secondary)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:56))]) {
+                ForEach(DwelEmoji.animated.keys.sorted(),id:\.self) { emoji in
+                    Button {set(emoji)} label:{
+                        DwelMotion(name:DwelEmoji.animated[emoji]!).frame(width:52,height:52).allowsHitTesting(false)
+                    }.accessibilityLabel(emoji)
+                }
+            }.padding()
+            Button("Убрать статус",role:.destructive){set("")}
+            Text(issue).foregroundColor(.red)
+        }.disabled(busy).navigationTitle("DwelGram Premium")
+    }
+}
