@@ -1,4 +1,4 @@
-name: DwelGram IPA
+name: DwelGram integration
 on:
   push:
     branches: [dwelgram]
@@ -6,16 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
-  ipa:
-    runs-on: macos-15
-    timeout-minutes: 15
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: DwelGram
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r DwelGram/requirements.txt && cd DwelGram && python -m unittest -v
+  client:
+    runs-on: macos-26
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash DwelGram/ipa.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DwelGram-iPhone
-          path: DwelGram-unsigned.ipa
-          if-no-files-found: error
+      - run: bash DwelGram/full-build.sh
