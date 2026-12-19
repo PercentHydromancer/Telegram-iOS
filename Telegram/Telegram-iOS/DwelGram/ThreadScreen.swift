@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 extension Letter {
     func address(for user: String) -> String {
@@ -22,7 +23,7 @@ struct DialogLine: View {
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.caption).foregroundColor(.secondary)
                 }
-                Text(item.body).lineLimit(2).foregroundColor(.secondary)
+                Text((item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary)
             }
         }
         .padding(.vertical, 4)
@@ -34,12 +35,15 @@ struct ThreadScreen: View {
     let user: String
     let address: String
     let fetch: (Int?) async throws -> [Letter]
+    let photoData: (Int) async throws -> Data
     let post: (String,[String:String]) async throws -> Void
     let showProfile: () -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("dwelSize") private var size = 17.0
     @AppStorage("dwelRefresh") private var automatic = true
     @State private var messages: [Letter] = []
+    @State private var selection: PhotosPickerItem?
+    @State private var attachment: Data?
     @State private var draft = ""
     @State private var editing: Int?
     @State private var feedback = ""
@@ -78,7 +82,11 @@ struct ThreadScreen: View {
                 } else if let editing {
                     try await post("change",["id":String(editing),"body":draft])
                 } else {
-                    try await post("messages",["number":address,"body":draft])
+                    var fields = ["number":address,"body":draft]
+                    if let attachment { fields["photo"] = attachment.base64EncodedString() }
+                    try await post("messages",fields)
+                    attachment = nil
+                    selection = nil
                 }
                 if remove == nil || remove == editing { draft = ""; editing = nil }
                 if let remove { messages.removeAll { $0.id == remove } }
@@ -91,7 +99,10 @@ struct ThreadScreen: View {
         let mine = item.sender == user
         return VStack(alignment: .leading, spacing: 4) {
             if !mine && address.hasPrefix("#") { Text(item.sender).font(.caption.bold()).foregroundColor(.blue) }
-            Text(item.body).font(.system(size: size))
+            if item.photo == 1 {
+                ThreadPhoto(load: { try await photoData(item.id) })
+            }
+            if !item.body.isEmpty { Text(item.body).font(.system(size: size)) }
             Text(Date(timeIntervalSince1970: Double(item.sent)), style: .time)
                 .font(.caption2).foregroundColor(.secondary)
         }
@@ -101,7 +112,7 @@ struct ThreadScreen: View {
         .contextMenu {
             Button("Скопировать") { UIPasteboard.general.string = item.body }
             if mine {
-                Button("Изменить") { draft = item.body; editing = item.id }
+                Button("Изменить") { attachment = nil; selection = nil; draft = item.body; editing = item.id }
                 Button("Удалить у всех", role: .destructive) { submit(remove: item.id) }
             }
         }
@@ -127,16 +138,38 @@ struct ThreadScreen: View {
             if editing != nil {
                 Button("Отменить редактирование") { draft = ""; editing = nil }
             }
+            if attachment != nil {
+                Button("Убрать фотографию") { selection = nil; attachment = nil }
+            }
             HStack {
+                if editing == nil {
+                    PhotosPicker(selection: $selection, matching: .images) {
+                        Image(systemName: "paperclip").font(.title2)
+                    }
+                }
                 TextField("Сообщение", text: $draft, axis: .vertical)
                     .lineLimit(1...5).textFieldStyle(.roundedBorder)
                 Button { submit() } label: {
                     Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill").font(.title)
-                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(address).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(address)
+        .task(id: selection) {
+            attachment = nil
+            guard let selected = selection else { return }
+            guard let raw = try? await selected.loadTransferable(type: Data.self),
+                  let image = UIImage(data: raw), !Task.isCancelled else { return }
+            let scale = min(1, 1500 / max(image.size.width, image.size.height))
+            let rect = CGRect(origin: .zero, size: CGSize(width: image.size.width * scale, height: image.size.height * scale))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let jpeg = UIGraphicsImageRenderer(size: rect.size, format: format)
+                .jpegData(withCompressionQuality: 0.75) { _ in image.draw(in: rect) }
+            if jpeg.count <= 2100000 { attachment = jpeg }
+            else { feedback = "Фотография слишком большая." }
+        }.navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if address.hasPrefix("+") { Button("Профиль", action: showProfile) }
         }
@@ -148,5 +181,29 @@ struct ThreadScreen: View {
             }
         }
         .onChange(of: user) { if $0.isEmpty { dismiss() } }
+    }
+}
+
+private struct ThreadPhoto: View {
+    let load: () async throws -> Data
+    @State private var picture: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFit()
+                    .frame(maxWidth: 250,maxHeight: 300).clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if failed {
+                Text("Фото недоступно")
+            } else {
+                ProgressView()
+            }
+        }.task {
+            if picture == nil {
+                if let data = try? await load() { picture = UIImage(data: data) }
+                failed = picture == nil
+            }
+        }
     }
 }

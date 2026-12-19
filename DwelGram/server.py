@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import secrets
@@ -7,7 +8,7 @@ from collections import defaultdict, deque
 from contextlib import closing
 from threading import Lock
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 import bot
 
@@ -27,7 +28,8 @@ class Login(Number):
 
 class Letter(BaseModel):
     number: str = Field(min_length=2,max_length=40)
-    body: str = Field(min_length=1, max_length=4000)
+    body: str = Field(default="", max_length=4000)
+    photo: str | None = Field(default=None,max_length=2800000)
 
 
 def digest(token):
@@ -94,7 +96,15 @@ def identity(db, auth):
 def send(data: Letter, authorization: str = Header("")):
     with closing(bot.connect()) as db, db:
         sender = identity(db,authorization)
-        if not data.body.strip():
+        photo = None
+        if data.photo:
+            try:
+                photo = base64.b64decode(data.photo,validate=True)
+            except ValueError:
+                raise HTTPException(422)
+            if not photo.startswith(b"\xff\xd8\xff") or not photo.endswith(b"\xff\xd9"):
+                raise HTTPException(422)
+        if not data.body.strip() and not photo:
             raise HTTPException(422)
         address = data.number
         space = db.execute("SELECT reply,creator FROM spaces WHERE address=?", (address,)).fetchone()
@@ -107,7 +117,9 @@ def send(data: Letter, authorization: str = Header("")):
         elif not db.execute("SELECT 1 FROM accounts WHERE id=?", (address,)).fetchone():
             raise HTTPException(404)
         insert = "INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)"
-        db.execute(insert,(sender,address,data.body,int(time.time())))
+        msg = db.execute(insert,(sender,address,data.body,int(time.time())))
+        if photo:
+            db.execute("INSERT INTO photos VALUES(?,?)",(msg.lastrowid,photo))
         if space and space[0]:
             db.execute(insert,(address,sender,space[0],int(time.time())))
     return {"ok":True}
@@ -125,7 +137,7 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
         params = dict(user=identity(db,authorization),number=number,before=before)
-        rows = db.execute(f"""SELECT * FROM messages WHERE {VISIBLE}
+        rows = db.execute(f"""SELECT *,EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS photo FROM messages WHERE {VISIBLE}
             AND (:number IS NULL OR {DIALOG}=:number) AND (:before IS NULL OR id<:before)
             ORDER BY id DESC LIMIT 100""",params).fetchall()
         return [dict(row) for row in reversed(rows)]
@@ -135,7 +147,7 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
 def dialogs(authorization: str = Header("")):
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute(f"""SELECT * FROM messages WHERE id IN
+        rows = db.execute(f"""SELECT *,EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS photo FROM messages WHERE id IN
             (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
             ORDER BY id DESC""",dict(user=identity(db,authorization)))
         return [dict(row) for row in rows]
@@ -256,3 +268,13 @@ def create_space(data: Space, authorization: str = Header("")):
             db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",
                        (actor,address,"Канал создан" if data.channel else "Чат создан",int(time.time())))
         return {"address":address}
+
+
+@app.get("/photos/{message_id}")
+def download(message_id: int, authorization: str = Header("")):
+    with closing(bot.connect()) as db:
+        row = db.execute(f"""SELECT jpeg FROM photos JOIN messages ON messages.id=photos.message
+            WHERE message=:id AND {VISIBLE}""",dict(id=message_id,user=identity(db,authorization))).fetchone()
+        if not row:
+            raise HTTPException(404)
+        return Response(content=row[0],media_type="image/jpeg",headers={"Cache-Control":"private, no-store"})

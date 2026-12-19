@@ -1,0 +1,7 @@
+load("@build_bazel_rules_apple//apple:resources.bzl", "apple_resource_group")
+
+apple_resource_group(
+    name = "MotionResources",
+    structured_resources = glob(["Animations/*.json"], allow_empty = True),
+    visibility = ["//Telegram:__pkg__"],
+)

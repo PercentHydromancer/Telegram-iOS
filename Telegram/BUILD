@@ -2243,7 +2243,7 @@ ios_application(
     families = ["iphone", "ipad"],
     minimum_os_version = "16.0",
     infoplists = [":DwelGramInfo", ":BuildNumberInfoPlist", ":VersionInfoPlist"],
-    resources = [":LaunchScreen"],
+    resources = [":LaunchScreen", "//DwelGram/Assets:MotionResources"],
     frameworks = [
         ":MtProtoKitFramework",
         ":SwiftSignalKitFramework",

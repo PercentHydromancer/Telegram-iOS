@@ -168,3 +168,17 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.post("/change",headers=a,json=dict(id=m["id"])).status_code,200)
         self.assertEqual(self.client.post("/logout",headers=a).status_code,200)
         self.assertEqual(self.client.get("/dialogs",headers=a).status_code,401)
+
+    def test_attachment_privacy(self):
+        import base64
+        a,b,c=[self.auth(i) for i in [51,52,53]]
+        photo=base64.b64encode(b"\xff\xd8\xfftest\xff\xd9").decode()
+        msg=dict(number=self.number(52),photo=photo)
+        self.assertEqual(self.client.post("/messages",headers=a,json=msg).status_code,200)
+        m=self.client.get("/messages",headers=b).json()[0]
+        self.assertEqual(m["photo"],1)
+        path="/photos/"+str(m["id"])
+        self.assertEqual(self.client.get(path,headers=c).status_code,404)
+        self.assertEqual(self.client.get(path,headers=b).content,base64.b64decode(photo))
+        self.client.post("/change",headers=a,json={"id":m["id"]})
+        self.assertEqual(self.client.get(path,headers=b).status_code,404)

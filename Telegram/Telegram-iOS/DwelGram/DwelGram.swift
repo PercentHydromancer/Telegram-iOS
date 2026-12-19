@@ -151,6 +151,7 @@ struct ProfileCard: View {
 
 struct Letter: Identifiable, Decodable {
     let id, sent: Int
+    let photo: Int?
     let sender, recipient, body: String
 }
 
@@ -164,6 +165,7 @@ struct Messenger: View {
     @AppStorage("dwelServer") private var server = ""
     @State private var number = ""
     @State private var ticket = ""
+    @State private var restored = false
     @State private var token = ""
     @State private var peer = ""
     @State private var search = ""
@@ -195,10 +197,12 @@ struct Messenger: View {
             req.httpBody = try JSONEncoder().encode(fields)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        if !token.isEmpty {
-            req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let session = token
+        if !session.isEmpty {
+            req.setValue("Bearer " + session, forHTTPHeaderField: "Authorization")
         }
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await URLSession.shared.data(for: req, delegate: NoRedirect.shared)
+        guard session == token, server == base.absoluteString else { throw CancellationError() }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
@@ -226,6 +230,7 @@ struct Messenger: View {
     }
 
     func reset() {
+        DeviceSession.clear()
         profile = nil
         stats = nil
         token = ""; letters = []; search = ""; peer = ""; number = ""
@@ -251,6 +256,8 @@ struct Messenger: View {
         ThreadScreen(user: number, address: address, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             return try JSONDecoder().decode([Letter].self, from: data)
+        }, photoData: { id in
+            try await request("photos/" + String(id))
         }, post: { path, fields in
             _ = try await request(path, fields)
         }, showProfile: { openProfile(address) })
@@ -295,6 +302,9 @@ struct Messenger: View {
                                     let data = try await request("login", ["number":number,"ticket":ticket])
                                     token = try JSONDecoder().decode([String:String].self, from: data)["token"] ?? ""
                                     ticket = ""
+                                    if !DeviceSession(server: server, number: number, token: token).save() {
+                                        error = "Не удалось сохранить вход на устройстве."
+                                    }
                                     try await refresh()
                                 }
                             }
@@ -341,6 +351,15 @@ struct Messenger: View {
                 }
             }
             .disabled(busy)
+            .onAppear {
+                guard !restored else { return }
+                restored = true
+                if let saved = DeviceSession.restore(), saved.server == server {
+                    number = saved.number
+                    token = saved.token
+                    run { try await refresh() }
+                }
+            }
             .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
             .task(id: automatic && !token.isEmpty) {
                 while automatic && !token.isEmpty && !Task.isCancelled {
@@ -372,5 +391,16 @@ struct Messenger: View {
                 if !error.isEmpty { Text(error).foregroundColor(.red).padding().background(.regularMaterial) }
             }
         }
+    }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    static let shared = NoRedirect()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

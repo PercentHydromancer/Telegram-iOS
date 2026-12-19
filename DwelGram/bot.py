@@ -26,8 +26,12 @@ def connect():
     CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
     CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
     CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
+    CREATE TABLE IF NOT EXISTS photos(
+      message INTEGER PRIMARY KEY, jpeg BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS messages(
       id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
+    CREATE TRIGGER IF NOT EXISTS remove_photo AFTER DELETE ON messages
+    BEGIN DELETE FROM photos WHERE message=OLD.id; END;
     """)
     return db
 
