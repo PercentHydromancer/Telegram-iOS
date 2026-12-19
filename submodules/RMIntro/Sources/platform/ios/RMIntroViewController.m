@@ -284,7 +284,7 @@ typedef enum {
 
 - (void)startTimer
 {
-#if TARGET_OS_MACCATALYST
+#if RM_STATIC_INTRO
     // Catalyst: the intro logo is static (no GL animation), so there is no render loop to drive.
     return;
 #endif
@@ -347,7 +347,7 @@ typedef enum {
 
 - (void)loadGL
 {
-#if TARGET_OS_MACCATALYST
+#if RM_STATIC_INTRO
     // Catalyst: OpenGL ES / GLKit do not exist on Mac Catalyst. Instead of the animated GL intro, show the static
     // fallback: the sphere and paper-plane textures of the animation as plain image views, laid out exactly where the
     // GLKView would be, so the rest of the intro (pages, page control, start button, snapshots) works unchanged.
@@ -431,7 +431,7 @@ typedef enum {
 
     [self stopTimer];
     
-#if !TARGET_OS_MACCATALYST // Catalyst: no EAGLContext; _glkView is a plain UIView
+#if !RM_STATIC_INTRO // Catalyst: no EAGLContext; _glkView is a plain UIView
     if ([EAGLContext currentContext] == _glkView.context)
         [EAGLContext setCurrentContext:nil];
 
@@ -515,7 +515,7 @@ typedef enum {
 }
 
 - (UIView *)createAnimationSnapshot {
-#if TARGET_OS_MACCATALYST
+#if RM_STATIC_INTRO
     // Catalyst: no GLKView snapshot; snapshot the static logo view instead.
     UIView *snapshotView = [_glkView snapshotViewAfterScreenUpdates:false];
     snapshotView.frame = _glkView.frame;
@@ -727,7 +727,7 @@ typedef enum {
 
 - (void)updateAndRender
 {
-#if TARGET_OS_MACCATALYST
+#if RM_STATIC_INTRO
     // Catalyst: the logo is static; nothing to render.
 #else
     [_glkView display];
@@ -748,7 +748,7 @@ typedef enum {
 
 - (void)setupGL
 {
-#if TARGET_OS_MACCATALYST
+#if RM_STATIC_INTRO
     // Catalyst: OpenGL ES is unavailable on Mac Catalyst; the GL intro renderer is compiled out (see loadGL).
 #else
     [EAGLContext setCurrentContext:_glkView.context];
@@ -784,7 +784,7 @@ typedef enum {
 
 #pragma mark - GLKView delegate methods
 
-#if !TARGET_OS_MACCATALYST // Catalyst: no GLKView / GLKViewDelegate on Mac Catalyst
+#if !RM_STATIC_INTRO // Catalyst: no GLKView / GLKViewDelegate on Mac Catalyst
 - (void)glkView:(GLKView *)__unused view drawInRect:(CGRect)__unused rect
 {
     double time = CFAbsoluteTimeGetCurrent();
@@ -809,7 +809,7 @@ NSInteger _current_page_end;
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
-#if !TARGET_OS_MACCATALYST // Catalyst: no GL animation to drive with the scroll offset
+#if !RM_STATIC_INTRO // Catalyst: no GL animation to drive with the scroll offset
     CGFloat offset = (scrollView.contentOffset.x - _currentPage * scrollView.frame.size.width) / self.view.frame.size.width;
     
     set_scroll_offset((float)offset);
