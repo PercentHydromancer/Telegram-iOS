@@ -97,8 +97,10 @@ def send(data: Letter, authorization: str = Header("")):
         if not data.body.strip():
             raise HTTPException(422)
         address = data.number
-        space = db.execute("SELECT reply FROM spaces WHERE address=?", (address,)).fetchone()
+        space = db.execute("SELECT reply,creator FROM spaces WHERE address=?", (address,)).fetchone()
         if space:
+            if address.startswith("!") and sender != space[1]:
+                raise HTTPException(403)
             if address.startswith("#") and not db.execute(
                     "SELECT 1 FROM members WHERE address=? AND account=?", (address,sender)).fetchone():
                 raise HTTPException(403)
@@ -111,14 +113,61 @@ def send(data: Letter, authorization: str = Header("")):
     return {"ok":True}
 
 
+VISIBLE = """(sender=:user OR recipient=:user OR
+    (substr(recipient,1,1) IN ('#','!') AND recipient IN
+      (SELECT address FROM members WHERE account=:user)))"""
+DIALOG = """CASE WHEN sender=:user OR substr(recipient,1,1) IN ('#','!')
+                 THEN recipient ELSE sender END"""
+
+
 @app.get("/messages")
-def inbox(authorization: str = Header("")):
+def inbox(authorization: str = Header(""), number: str | None = None, before: int | None = None):
     with closing(bot.connect()) as db:
-        user = identity(db,authorization)
         db.row_factory = sqlite3.Row
-        rows = db.execute("SELECT * FROM messages WHERE sender=? OR recipient=? OR (recipient LIKE '#%' AND recipient IN (SELECT address FROM members WHERE account=?)) ORDER BY id DESC LIMIT 100",
-                          (user,user,user)).fetchall()
+        params = dict(user=identity(db,authorization),number=number,before=before)
+        rows = db.execute(f"""SELECT * FROM messages WHERE {VISIBLE}
+            AND (:number IS NULL OR {DIALOG}=:number) AND (:before IS NULL OR id<:before)
+            ORDER BY id DESC LIMIT 100""",params).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+
+@app.get("/dialogs")
+def dialogs(authorization: str = Header("")):
+    with closing(bot.connect()) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(f"""SELECT * FROM messages WHERE id IN
+            (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
+            ORDER BY id DESC""",dict(user=identity(db,authorization)))
+        return [dict(row) for row in rows]
+
+
+class Change(BaseModel):
+    id: int = Field(gt=0)
+    body: str | None = Field(default=None,max_length=4000)
+
+
+@app.post("/change")
+def change(data: Change, authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        user = identity(db,authorization)
+        if data.body is None:
+            action = db.execute("DELETE FROM messages WHERE id=? AND sender=?", (data.id,user))
+        elif data.body.strip():
+            action = db.execute("UPDATE messages SET body=? WHERE id=? AND sender=?",
+                                (data.body,data.id,user))
+        else:
+            raise HTTPException(422)
+        if not action.rowcount:
+            raise HTTPException(404)
+    return {"ok":True}
+
+
+@app.post("/logout")
+def logout(authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        identity(db,authorization)
+        db.execute("DELETE FROM sessions WHERE token=?",(digest(authorization[7:]),))
+    return {"ok":True}
 
 
 def is_admin(db, number):
@@ -178,6 +227,7 @@ def award(data: Award, authorization: str = Header("")):
 
 
 class Space(BaseModel):
+    channel: bool = False
     name: str = Field(pattern=r"^[a-zA-Zа-яА-ЯёЁ0-9_]{2,32}$")
     members: str = Field(default="",max_length=2000)
     reply: str = Field(default="",max_length=1000)
@@ -190,7 +240,9 @@ def create_space(data: Space, authorization: str = Header("")):
         if not is_admin(db,actor):
             raise HTTPException(403)
         reply = data.reply.strip()
-        address = ("@" if reply else "#") + data.name
+        if reply and data.channel:
+            raise HTTPException(422)
+        address = ("@" if reply else "!" if data.channel else "#") + data.name
         members = {n.strip() for n in data.members.split(",") if n.strip()} | {actor}
         if len(members)>100 or (reply and data.members):
             raise HTTPException(422)
@@ -202,5 +254,5 @@ def create_space(data: Space, authorization: str = Header("")):
             db.execute("INSERT INTO members VALUES(?,?)",(address,n))
         if not reply:
             db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",
-                       (actor,address,"Чат создан",int(time.time())))
+                       (actor,address,"Канал создан" if data.channel else "Чат создан",int(time.time())))
         return {"address":address}

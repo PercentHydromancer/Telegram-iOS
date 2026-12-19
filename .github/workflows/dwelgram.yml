@@ -18,10 +18,12 @@ jobs:
           python-version: '3.12'
       - run: pip install -r DwelGram/requirements.txt && cd DwelGram && python -m unittest -v
   client:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: bash DwelGram/ipa.sh
+        name: Compile device UI without distributing
       - run: bash DwelGram/full-build.sh

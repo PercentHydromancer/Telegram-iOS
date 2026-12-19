@@ -151,3 +151,20 @@ class DwelTest(unittest.TestCase):
         self.client.post("/messages",headers=b,json=dict(number="@bot",body="/start"))
         self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"ответ")
         self.assertEqual(len(self.client.get("/messages",headers=a).json()),2)
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_channel(self):
+        a,b,c=[self.auth(i) for i in [10,11,12]]
+        room=dict(name="Новости",members=self.number(11),channel=True)
+        self.assertEqual(self.client.post("/spaces",headers=a,json=room).status_code,200)
+        for h,status in [(a,200),(b,403),(c,403)]:
+            self.assertEqual(self.client.post("/messages",headers=h,json=dict(number="!Новости",body="ok")).status_code,status)
+        self.assertEqual(self.client.get("/dialogs",headers=c).json(),[])
+        m=self.client.get("/dialogs",headers=b).json()[0]
+        self.assertEqual(m["body"],"ok")
+        for h,status in [(b,404),(a,200)]:
+            self.assertEqual(self.client.post("/change",headers=h,json=dict(id=m["id"],body="edit")).status_code,status)
+        self.assertEqual(self.client.get("/messages",headers=b,params={"before":m["id"]}).json()[0]["body"],"Канал создан")
+        self.assertEqual(self.client.post("/change",headers=a,json=dict(id=m["id"])).status_code,200)
+        self.assertEqual(self.client.post("/logout",headers=a).status_code,200)
+        self.assertEqual(self.client.get("/dialogs",headers=a).status_code,401)

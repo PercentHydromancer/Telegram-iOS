@@ -49,6 +49,7 @@ struct ProfileCard: View {
     @State private var amount = ""
     @State private var gift = ""
     @State private var name = ""
+    @State private var channel = false
     @State private var members = ""
     @State private var reply = ""
     @State private var status = ""
@@ -121,11 +122,12 @@ struct ProfileCard: View {
                             perform("admin/award", fields)
                         }.disabled(working || (amount.isEmpty && gift.isEmpty))
                     }
-                    Section("Новый групповой чат") {
+                    Section("Новая группа или канал") {
+                        Toggle("Канал • пишет только владелец", isOn: $channel)
                         TextField("Название без пробелов", text: $name)
                         TextField("Номера через запятую", text: $members)
-                        Button("Создать чат") {
-                            perform("spaces", ["name":name,"members":members])
+                        Button(channel ? "Создать канал" : "Создать чат") {
+                            perform("spaces", ["name":name,"members":members,"channel":channel ? "true" : "false"])
                         }.disabled(working || name.isEmpty)
                     }
                     Section("Бот с автоматическим ответом") {
@@ -155,7 +157,7 @@ struct Letter: Identifiable, Decodable {
 @available(iOS 16.0, *)
 struct Messenger: View {
     @AppStorage("dwelTheme") private var theme = 0
-    @AppStorage("dwelRefresh") private var automatic = false
+    @AppStorage("dwelRefresh") private var automatic = true
     @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
     @State private var stats: DwelStats?
@@ -164,13 +166,13 @@ struct Messenger: View {
     @State private var ticket = ""
     @State private var token = ""
     @State private var peer = ""
-    @State private var draft = ""
+    @State private var search = ""
     @State private var letters: [Letter] = []
     @State private var requested = false
     @State private var busy = false
     @State private var error = ""
 
-    func request(_ path: String, _ fields: [String:String]? = nil, target: String? = nil) async throws -> Data {
+    func request(_ path: String, _ fields: [String:String]? = nil, target: String? = nil, before: Int? = nil) async throws -> Data {
         guard let base = URL(string: server), base.scheme == "https",
               base.host != nil, base.user == nil, base.password == nil,
               base.query == nil, base.fragment == nil else {
@@ -185,6 +187,7 @@ struct Messenger: View {
                 throw URLError(.badURL)
             }
             url = full
+            if let before { url.append(queryItems: [URLQueryItem(name:"before",value:String(before))]) }
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         if let fields {
@@ -225,7 +228,7 @@ struct Messenger: View {
     func reset() {
         profile = nil
         stats = nil
-        token = ""; letters = []; draft = ""; peer = ""; number = ""
+        token = ""; letters = []; search = ""; peer = ""; number = ""
         requested = false; ticket = ""; error = ""
     }
 
@@ -240,16 +243,25 @@ struct Messenger: View {
     }
 
     func refresh() async throws {
-        let data = try await request("messages")
+        let data = try await request("dialogs")
         letters = try JSONDecoder().decode([Letter].self, from: data)
     }
 
-    var conversations: [String] {
-        var seen = Set<String>()
-        return letters.reversed().compactMap { item in
-            let other = item.recipient.hasPrefix("#") || item.sender == number ? item.recipient : item.sender
-            return seen.insert(other).inserted ? other : nil
+    func thread(_ address: String) -> some View {
+        ThreadScreen(user: number, address: address, fetch: { before in
+            let data = try await request("messages", target: address, before: before)
+            return try JSONDecoder().decode([Letter].self, from: data)
+        }, post: { path, fields in
+            _ = try await request(path, fields)
+        }, showProfile: { openProfile(address) })
+        .onDisappear {
+            if !token.isEmpty { run { try await refresh() } }
         }
+    }
+
+    var matching: [Letter] {
+        letters.filter { search.isEmpty || $0.address(for: number).localizedCaseInsensitiveContains(search)
+            || $0.body.localizedCaseInsensitiveContains(search) }
     }
 
     var body: some View {
@@ -307,39 +319,22 @@ struct Messenger: View {
                             }.navigationTitle("Настройки")
                         }
                         Button("Обновить сообщения") { run { try await refresh() } }
-                        Button("Выйти", role: .destructive) { reset() }
+                        Button("Выйти", role: .destructive) {
+                            run { _ = try await request("logout", [:]); reset() }
+                        }
                     }
-                    Section("Диалоги") {
-                        TextField("Номер, #чат или @бот", text: $peer)
+                    Section("Новый диалог") {
+                        TextField("Номер, #чат, !канал или @бот", text: $peer)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
-                            .onChange(of: peer) { _ in draft = "" }
-                        ForEach(conversations, id: \.self) { other in
-                            Button(other) { peer = other }
+                        if !peer.isEmpty {
+                            NavigationLink("Открыть") { thread(peer) }
                         }
                     }
-                    if !peer.isEmpty {
-                        Section(peer) {
-                            if peer.hasPrefix("+") { Button("Профиль собеседника") { openProfile(peer) } }
-                            TextField("Сообщение", text: $draft, axis: .vertical)
-                            Button("Отправить") {
-                                run {
-                                    _ = try await request("messages", ["number":peer,"body":draft])
-                                    draft = ""
-                                    try await refresh()
-                                }
-                            }.disabled(draft.isEmpty)
-                        }
-                        Section("Переписка") {
-                            ForEach(letters.reversed()) { item in
-                                let mine = item.sender == number
-                                if (mine || item.recipient.hasPrefix("#") ? item.recipient : item.sender) == peer {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Text((mine ? "Вы" : item.sender) + " · " + chatListTimestamp(item.sent, now: Date()))
-                                            .font(.caption.bold()).foregroundColor(.secondary)
-                                        Text(item.body).font(.system(size: fontSize)).textSelection(.enabled)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-                                }
+                    Section("Чаты") {
+                        TextField("Поиск по чатам", text: $search)
+                        ForEach(matching) { item in
+                            NavigationLink { thread(item.address(for: number)) } label: {
+                                DialogLine(item: item, user: number)
                             }
                         }
                     }
@@ -352,7 +347,7 @@ struct Messenger: View {
                     do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { break }
                     if !busy && profile == nil {
                         let session = token
-                        if let data = try? await request("messages"), session == token, !busy,
+                        if let data = try? await request("dialogs"), session == token, !busy,
                            let items = try? JSONDecoder().decode([Letter].self, from: data) {
                             letters = items
                         }
