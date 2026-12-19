@@ -2,6 +2,12 @@ import Foundation
 import Lottie
 import SwiftUI
 
+private let motionCache:NSCache<NSString,Lottie.Animation> = {
+    let cache=NSCache<NSString,Lottie.Animation>()
+    cache.countLimit=36
+    return cache
+}()
+
 struct DwelMotion: UIViewRepresentable {
     @AppStorage("dwelMotion") private var motion = true
     let name: String
@@ -13,17 +19,15 @@ struct DwelMotion: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.contentMode = .scaleAspectFit
         view.loopMode = .loop
-        if let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Animations"),
-           let data = try? Data(contentsOf: url),
-           let animation = try? JSONDecoder().decode(Lottie.Animation.self, from: data) {
-            view.animation = animation
-            if motion { view.play() } else { view.currentProgress = 0.5 }
-        } else {
-            let label = UILabel()
-            label.text = name
-            label.sizeToFit()
-            view.addSubview(label)
+        if let cached=motionCache.object(forKey:name as NSString) {
+            view.animation=cached
+        } else if let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"Animations"),
+                  let bytes=try? Data(contentsOf:url),
+                  let decoded=try? JSONDecoder().decode(Lottie.Animation.self,from:bytes) {
+            motionCache.setObject(decoded,forKey:name as NSString)
+            view.animation=decoded
         }
+        if motion {view.play()} else {view.currentProgress=0.5}
         return view
     }
     @available(iOS 16.0, *)

@@ -102,6 +102,8 @@ struct ProfileEditor:View {
                 }
                 if !problem.isEmpty { Text(problem).foregroundColor(.red) }
             }
+            .ignoresSafeArea(.container,edges:.top)
+            .toolbarBackground(.hidden,for:.navigationBar)
             .environment(\.defaultMinListRowHeight,52)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {GlassControl(system:"xmark",label:"Закрыть"){dismiss()}}
@@ -122,12 +124,8 @@ struct ProfileEditor:View {
                 }
             }
             .task(id:photo) {
-                guard let photo,let bytes=try? await photo.loadTransferable(type:Data.self),let image=UIImage(data:bytes), !Task.isCancelled else{return}
-                let f=UIGraphicsImageRendererFormat()
-                f.scale=1
-                let scale=320/min(image.size.width,image.size.height)
-                let w=image.size.width*scale,h=image.size.height*scale
-                let data=UIGraphicsImageRenderer(size:CGSize(width:320,height:320),format:f).jpegData(withCompressionQuality:0.8){ _ in image.draw(in:CGRect(x:(320-w)/2,y:(320-h)/2,width:w,height:h)) }
+                guard let photo,let bytes=try? await photo.loadTransferable(type:Data.self),!Task.isCancelled else{return}
+                guard let data=await Task.detached(priority:.userInitiated,operation:{avatarJPEG(bytes)}).value,!Task.isCancelled else{return}
                 fields["avatar"]=data.base64EncodedString()
             }
         }

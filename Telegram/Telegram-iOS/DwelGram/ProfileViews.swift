@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 typealias DwelAPI = (String,[String:String]?) async throws -> Data
@@ -6,6 +7,22 @@ typealias DwelAPI = (String,[String:String]?) async throws -> Data
 struct ZoomPortrait:View {
     let person:DwelProfile
     @State private var showing=false
+    @State private var result=""
+    private func download(_ image:UIImage) {
+        Task { @MainActor in
+            let permission=await PHPhotoLibrary.requestAuthorization(for:.addOnly)
+            guard permission == .authorized || permission == .limited else {
+                result="Разрешите добавлять фотографии в настройках iPhone."
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetChangeRequest.creationRequestForAsset(from:image)
+                }
+                result="Фотография сохранена"
+            } catch {result=error.localizedDescription}
+        }
+    }
     @GestureState private var stretch:CGFloat=0
     var body:some View {
         Portrait(name:person.display,avatar:person.avatar,side:120,identity:person.number)
@@ -26,15 +43,17 @@ struct ZoomPortrait:View {
                             Button {showing=false} label:{Image(systemName:"xmark").frame(width:48,height:48)}
                             Spacer()
                             if let photo=portraitImage(person.avatar) {
+                                Button {download(photo)} label:{Image(systemName:"arrow.down.to.line").frame(width:44,height:44)}.accessibilityLabel("Скачать фотографию")
                                 let item=Image(uiImage:photo)
                                 ShareLink(item:item,preview:SharePreview(person.display,image:item)) {
-                                    Label("Сохранить",systemImage:"square.and.arrow.up").padding()
+                                    Image(systemName:"square.and.arrow.up").frame(width:44,height:44).accessibilityLabel("Поделиться")
                                 }
                             }
                         }
                         Spacer()
                     }.foregroundColor(.white)
-                }.gesture(DragGesture().onEnded{if $0.translation.height>70 {showing=false}})
+                }.alert(result,isPresented:Binding(get:{!result.isEmpty},set:{if !$0 {result=""}})){Button("ОК"){result=""}}
+                .gesture(DragGesture().onEnded{if $0.translation.height>70 {showing=false}})
             }
     }
 }
@@ -56,7 +75,7 @@ struct ProfileDetails:View {
     @State private var qr=false
     private func field(_ label:String,_ value:String)->some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundColor(Color(uiColor:.secondaryLabel))
             Text(value).textSelection(.enabled)
         }.padding(.vertical,3)
     }
@@ -87,10 +106,10 @@ struct ProfileDetails:View {
                             bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
                             Text(String(stars)).bold()
                             Image(systemName:"chevron.right")
-                        }.font(.subheadline).padding(.horizontal,14).padding(.vertical,6).background(.regularMaterial,in:Capsule())
+                        }.font(.subheadline).padding(.horizontal,14).padding(.vertical,6).background(.regularMaterial,in:Capsule()).overlay(Capsule().stroke(Color.white.opacity(0.65)))
                     }.buttonStyle(.plain)
                 }
-            }.frame(maxWidth:.infinity)
+            }.frame(maxWidth:.infinity).padding(.top,18)
         }.listRowBackground(Color.clear)
         if let channel=person.channel,!channel.isEmpty {
             Section("Канал"){Label(String(channel.dropFirst()),systemImage:"megaphone.fill").textSelection(.enabled)}
@@ -108,7 +127,7 @@ struct ProfileDetails:View {
             if let bio=person.bio,!bio.isEmpty {field("о себе",bio)}
         }
         Picker("Раздел",selection:$gifts) {
-            Text("Профиль").tag(false)
+            Text(person.channel?.isEmpty == false ? "Публикации":"Профиль").tag(false)
             Text("Подарки 🎁").tag(true)
         }.pickerStyle(.segmented).listRowBackground(Color.clear)
     }
@@ -151,5 +170,39 @@ struct StatusPicker:View {
             Button("Убрать статус",role:.destructive){set("")}
             Text(issue).foregroundColor(.red)
         }.disabled(busy).navigationTitle("DwelGram Premium")
+    }
+}
+
+func avatarJPEG(_ raw:Data)->Data? {
+    guard let source=CGImageSourceCreateWithData(raw as CFData,nil) else{return nil}
+    for size in [800,600,400] {
+        let options=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:size] as CFDictionary
+        guard let thumb=CGImageSourceCreateThumbnailAtIndex(source,0,options) else{continue}
+        if let result=UIImage(cgImage:thumb).jpegData(compressionQuality:0.84),result.count<=300000 {return result}
+    }
+    return nil
+}
+
+@available(iOS 16.0,*)
+struct ChannelPosts:View {
+    let channel:String
+    let load:(String) async throws -> [Letter]
+    @State private var items:[Letter]?
+    @State private var problem=""
+    var body:some View {
+        Section("Публикации") {
+            if let items {
+                if items.isEmpty {Text("Нет доступных публикаций").foregroundStyle(.secondary)}
+                ForEach(items.reversed()) {post in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(Date(timeIntervalSince1970:Double(post.sent)),style:.date).font(.caption).foregroundStyle(.secondary)
+                        if let name=DwelSticker.decode(post.body) {DwelSticker(name:name).frame(width:90,height:90)}
+                        else {Text(post.body.isEmpty ? (post.voice==1 ? "Голосовое сообщение":"Фотография") : post.body).textSelection(.enabled)}
+                    }
+                }
+            } else if problem.isEmpty {ProgressView()} else {Text(problem)}
+        }.task(id:channel) {
+            do {items=try await load(channel)} catch {problem=error.localizedDescription}
+        }
     }
 }

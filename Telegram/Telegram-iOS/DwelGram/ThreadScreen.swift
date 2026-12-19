@@ -100,9 +100,10 @@ struct ThreadScreen: View {
                 messages.insert(contentsOf: page, at: 0)
             } else {
                 if page.count == 100, let start = page.first?.id {
-                    messages = messages.filter { $0.id < start } + page
+                    let updated=messages.filter { $0.id < start } + page
+                    if messages != updated {messages=updated}
                 } else {
-                    messages = page
+                    if messages != page {messages=page}
                 }
             }
             if older || messages.count <= 100 { more = page.count == 100 }
@@ -185,9 +186,9 @@ struct ThreadScreen: View {
                     in:BubbleContour(mine:mine,above:above,below:below,radius:radius))
         .contextMenu {
             Button("Ответить") { editing=nil; reply=item }
-            Button("Скопировать") { UIPasteboard.general.string = item.body }
+            if DwelSticker.decode(item.body)==nil {Button("Скопировать") { UIPasteboard.general.string = item.body }}
             if mine {
-                Button("Изменить") { recording.discard(); reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }
+                if DwelSticker.decode(item.body)==nil {Button("Изменить") { recording.discard(); reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }}
                 Button("Удалить у всех", role: .destructive) { submit(remove: item.id) }
             }
         }

@@ -2230,6 +2230,8 @@ plist_fragment(
     template = """
     <key>NSMicrophoneUsageDescription</key>
     <string>Для записи голосовых сообщений в DwelGram.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Для сохранения выбранной фотографии профиля.</string>
     <key>CFBundleDisplayName</key>
     <string>DwelGram</string>
     <key>CFBundleName</key>

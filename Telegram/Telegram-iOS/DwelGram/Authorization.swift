@@ -154,16 +154,9 @@ struct AuthorizationFlow: View {
                                 }.task(id: photo) {
                                     guard let photo else { return }
                                     guard let bytes = try? await photo.loadTransferable(type: Data.self),
-                                          let image = UIImage(data: bytes), !Task.isCancelled else { return }
-                                    let format = UIGraphicsImageRendererFormat()
-                                    format.scale = 1
-                                    let size = CGSize(width: 320,height: 320)
-                                    let scale = 320 / min(image.size.width,image.size.height)
-                                    let w = image.size.width * scale
-                                    let h = image.size.height * scale
-                                    avatar = UIGraphicsImageRenderer(size: size,format: format).image { _ in
-                                        image.draw(in: CGRect(x:(320-w)/2,y:(320-h)/2,width:w,height:h))
-                                    }.jpegData(compressionQuality: 0.8)
+                                          !Task.isCancelled else {return}
+                                    let photoData=await Task.detached(priority:.userInitiated,operation:{avatarJPEG(bytes)}).value
+                                    if !Task.isCancelled {avatar=photoData}
                                 }
                                 TextField("Имя",text: $name).textFieldStyle(.roundedBorder)
                             }

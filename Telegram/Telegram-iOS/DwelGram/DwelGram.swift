@@ -17,6 +17,12 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         window.rootViewController = UIHostingController(rootView: Messenger())
         self.window = window
         #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
+            window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
+        }
+        if ProcessInfo.processInfo.arguments.contains("-DwelSamplemarket") {
+            window.rootViewController=UIHostingController(rootView:NavigationStack{Market(api:{_,_ in Data("[]".utf8)})})
+        }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
                 ThreadScreen(user:"Я",address:"Аня",fetch:{ _ in
@@ -73,6 +79,7 @@ struct DwelStats: Decodable {
 struct ProfileCard: View {
     let profile: DwelProfile
     let api:DwelAPI
+    let posts:(String) async throws -> [Letter]
     let edit:()->Void
     @State var giftsVisible:Bool
     let stats: DwelStats?
@@ -102,6 +109,9 @@ struct ProfileCard: View {
         NavigationStack {
             List {
                 ProfileDetails(person:profile,gifts:$giftsVisible)
+                if !giftsVisible,let channel=profile.channel,!channel.isEmpty {
+                    ChannelPosts(channel:channel,load:posts)
+                }
                 if giftsVisible {
                     NavigationLink {Market(api:api)} label:{MenuTitle("Все NFT","Gift")}
                     if (profile.gifts ?? []).isEmpty && (profile.collection ?? []).isEmpty && profile.serial==nil {
@@ -192,6 +202,8 @@ struct ProfileCard: View {
                     }
                 }
             }
+            .ignoresSafeArea(.container,edges:.top)
+            .toolbarBackground(.hidden,for:.navigationBar)
             .safeAreaInset(edge: .bottom) {
                 if !status.isEmpty { Text(status).padding().background(.regularMaterial) }
             }
@@ -306,7 +318,7 @@ struct Messenger: View {
 
     func openProfile(_ target: String? = nil,gifts:Bool=false) {
         giftsFirst=gifts
-        if target==nil,let me,!me.canAdmin {profile=me;return}
+        if target==nil,let me,!me.canAdmin,!gifts {profile=me;return}
         run {
             let data = try await request("profile", target: target)
             let result = try JSONDecoder().decode(DwelProfile.self, from: data)
@@ -320,7 +332,7 @@ struct Messenger: View {
     }
 
     func reset() {
-        me=nil; peers=[:]; invitations=[]; editor=false
+        me=nil; peers=[:]; invitations=[]; editor=false; folder=0; settingsSearch=false; settingText=""; editAfterProfile=false
         DeviceSession.clear()
         profile = nil
         resolved=nil;showResolved=false
@@ -386,6 +398,7 @@ struct Messenger: View {
         if let updated = try? JSONEncoder().encode(map) { store.wrappedValue = updated }
     }
 
+    @State private var confirmLogout=false
     @State private var giftsFirst=false
     @State private var editAfterProfile=false
     @AppStorage("dwelFolders") private var folders=false
@@ -421,14 +434,15 @@ struct Messenger: View {
     }
 
     private var settings:some View {
+        ScrollViewReader { reader in
         List {
             Section {
                 VStack(spacing:8) {
                     if let me {ZoomPortrait(person:me)}
                     HStack {Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold));StatusMark(emoji:me?.emoji)}
                     Text(displayPhone(number) + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
-                if settingsSearch {TextField("Поиск по настройкам",text:$settingText).focused($searching).onAppear{searching=true}}
+                }.padding(.top,18).frame(maxWidth:.infinity).listRowBackground(Color.clear)
+                if settingsSearch {TextField("Поиск по настройкам",text:$settingText).focused($searching).id("search").onAppear{searching=true}}
                 if showSetting("Изменить фотографию") {
                     Button {editor=true} label:{
                         HStack(spacing:14) {
@@ -440,11 +454,11 @@ struct Messenger: View {
             }
             if showSetting("Мой профиль") {
                 Section {
-                    Button {openProfile()} label:{MenuTitle("Мой профиль","Profile")}.tint(.primary)
+                    Button {openProfile()} label:{HStack{MenuTitle("Мой профиль","Profile");Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)}}.tint(.primary)
                 }
             }
             Section {
-                if showSetting("Избранное") {NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}}
+                if showSetting("Избранное") {NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}.id("favorites")}
                 if showSetting("Недавние звонки") {Button {tab=3} label:{MenuTitle("Недавние звонки","Phone")}.tint(.primary)}
                 if showSetting("Устройства") {NavigationLink {Sessions(api:api)} label:{MenuTitle("Устройства","Devices")}}
                 option("Папки с чатами","Folder")
@@ -474,10 +488,25 @@ struct Messenger: View {
                 if showSetting("Все NFT") {NavigationLink {Market(api:api)} label:{MenuTitle("Все NFT","OriginalGift")}}
             }
             Section {
-                Button("Выйти",role:.destructive){run {_ = try await request("logout",[:]);reset()}}
+                Button("Выйти",role:.destructive){confirmLogout=true}
+                    .confirmationDialog("Выйти из DwelGram?",isPresented:$confirmLogout,titleVisibility:.visible){
+                        Button("Выйти",role:.destructive){run {_ = try await request("logout",[:]);reset()}}
+                    }
             }
         }.environment(\.defaultMinListRowHeight,52)
+        .ignoresSafeArea(.container,edges:.top)
+        .toolbarBackground(.hidden,for:.navigationBar)
         .sheet(isPresented:$showQR){ProfileQR(number:number)}
+        .onChange(of:settingsSearch){searchingNow in if searchingNow {withAnimation{reader.scrollTo("search",anchor:.center)}}}
+        .task {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-DwelSampleoptions") {
+                try? await Task.sleep(nanoseconds:500_000_000)
+                reader.scrollTo("favorites",anchor:.top)
+            }
+            #endif
+        }
+        }
     }
 
     private func readMe() async throws {
@@ -662,7 +691,7 @@ struct Messenger: View {
                 restored = true
                 #if targetEnvironment(simulator)
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
-                    tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
+                    tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number="+88800000001"
                     me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город",birthday:"2000-02-29",birthdayVisibility:"all")
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
@@ -730,7 +759,10 @@ struct Messenger: View {
                 if editAfterProfile {editAfterProfile=false;editor=true}
                 if !token.isEmpty {Task {try? await readMe()}}
             }) { selected in
-                ProfileCard(profile:selected,api:api,edit:{editAfterProfile=true},giftsVisible:giftsFirst,stats:stats) { path, values in
+                ProfileCard(profile:selected,api:api,posts:{channel in
+                    let data=try await request("messages",target:channel)
+                    return try JSONDecoder().decode([Letter].self,from:data)
+                },edit:{editAfterProfile=true},giftsVisible:giftsFirst,stats:stats) { path, values in
                     let response = try await request(path, values)
                     if path == "spaces" {
                         let space = try JSONDecoder().decode([String:String].self, from: response)
