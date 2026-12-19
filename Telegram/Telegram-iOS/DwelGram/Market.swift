@@ -34,38 +34,48 @@ struct Market:View {
             } catch {issue=error.localizedDescription}
         }
     }
+    var visibleSales:[Sale] {
+        (sales ?? []).filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.seller.localizedCaseInsensitiveContains(search)}
+    }
+    private func offer(_ sale:Sale)->some View {
+        Button {selected=sale} label:{
+            HStack {
+                DwelMotion(name:"GiftUpgraded").frame(width:50,height:50)
+                VStack(alignment:.leading) {
+                    Text("\(sale.name) №\(sale.serial)").bold()
+                    Text("\(sale.variant) · \(sale.seller)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("\(sale.price) ⭐")
+            }
+        }
+    }
+    @ViewBuilder private func sections(_ rows:[Sale])->some View {
+        Section("На продаже · \(rows.count)") {
+            ForEach(visibleSales) {sale in offer(sale)}
+            if rows.isEmpty {Text("Пока никто не продаёт подарки").foregroundStyle(.secondary)}
+        }
+        Section("Коллекции DwelGram") {
+            ForEach(catalog.filter{search.isEmpty || $0.localizedCaseInsensitiveContains(search)},id:\.self) { name in
+                let count=rows.filter{$0.name==name}.count
+                LabeledContent(name,value:String(count))
+            }
+        }
+    }
+    private func confirm(_ sale:Sale)->Alert {
+        let title=sale.mine ? "Снять с продажи":"Купить за \(sale.price) ⭐"
+        let message="\(sale.name) №\(sale.serial) · \(sale.variant)\nПродавец — \(sale.seller)\nТолько внутри DwelGram, без блокчейна."
+        return Alert(title:Text("Коллекционный подарок"),message:Text(message),primaryButton:.default(Text(title)){order(sale)},secondaryButton:.cancel(Text("Отмена")))
+    }
     var body:some View {
         List {
             if !issue.isEmpty {Text(issue)}
             if let sales {
-                Section("На продаже · "+String(sales.count)) {
-                    ForEach(sales.filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.seller.localizedCaseInsensitiveContains(search)}) { sale in
-                        Button {selected=sale} label:{
-                            HStack {
-                                DwelMotion(name:"GiftUpgraded").frame(width:50,height:50)
-                                VStack(alignment:.leading) {
-                                    Text(sale.name+" №"+String(sale.serial)).bold()
-                                    Text(sale.variant+" · "+sale.seller).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(String(sale.price)+" ⭐")
-                            }
-                        }
-                    }
-                    if sales.isEmpty {Text("Пока никто не продаёт подарки").foregroundStyle(.secondary)}
-                }
-                Section("Коллекции DwelGram") {
-                    ForEach(catalog.filter{search.isEmpty || $0.localizedCaseInsensitiveContains(search)},id:\.self) { name in
-                        LabeledContent(name,value:String(sales.filter{$0.name==name}.count))
-                    }
-                }
+                sections(sales)
             } else if issue.isEmpty {ProgressView()}
         }.disabled(busy).navigationTitle("Все NFT").searchable(text:$search,prompt:"Подарок или продавец")
         .task{await refresh()}.refreshable{await refresh()}
-        .alert("Коллекционный подарок",isPresented:Binding(get:{selected != nil},set:{if !$0 {selected=nil}}),presenting:selected) { sale in
-            Button(sale.mine ? "Снять с продажи":"Купить за "+String(sale.price)+" ⭐"){order(sale)}
-            Button("Отмена",role:.cancel){}
-        } message:{sale in Text(sale.name+" №"+String(sale.serial)+" · "+sale.variant+"\nПродавец — "+sale.seller+"\nТолько внутри DwelGram, без блокчейна.")}
+        .alert(item:$selected,content:confirm)
     }
 }
 
