@@ -133,9 +133,7 @@ struct GiftDetail:View {
             Spacer()
         }.font(.subheadline).fixedSize(horizontal:false,vertical:true)
     }
-    private func content(_ gift:Sale)->some View {
-        VStack(spacing:16) {
-            GiftArtwork(sale:gift,large:true)
+    private func attributes(_ gift:Sale)->some View {
             VStack(spacing:0) {
                 cell("Владелец",gift.mine ? "Вы" : gift.seller)
                 Divider();cell("Модель",gift.name)
@@ -146,6 +144,13 @@ struct GiftDetail:View {
                 if let count=gift.issued {Divider();cell("Выпущено",String(count))}
                 Divider();cell("Цена",gift.price==0 ? "Не продаётся" : String(gift.price)+" ⭐")
             }.clipShape(RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Color.secondary.opacity(0.3))).padding(.horizontal)
+    }
+    private func confirmation(_ gift:Sale)->String {
+        let target=recipient.map{"\nПолучатель — "+displayPhone($0)} ?? ""
+        return "\(gift.name) #\(gift.displayID) · \(gift.price) ⭐\(target)"
+    }
+    private func actions(_ gift:Sale)->some View {
+        VStack(spacing:12) {
             if gift.price>0 {
                 Button {buying=true} label:{
                     Text(gift.mine ? "Снять с продажи":"Купить за "+String(gift.price)+" ⭐").font(.headline).frame(maxWidth:.infinity,minHeight:44)
@@ -154,13 +159,7 @@ struct GiftDetail:View {
             } else if gift.mine && gift.variant != "Обычный" {
                 SellEdition(serial:gift.serial,api:api)
             }
-            HStack(spacing:18) {
-                Button(copied ? "Скопировано":"Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString;copied=true}
-                ShareLink(item:route.url){Image(systemName:"square.and.arrow.up")}
-                Button("В чат"){sharing=true}
-            }.font(.subheadline)
-            Text("Коллекция DwelGram • без блокчейна").font(.footnote).foregroundStyle(.secondary)
-        }.padding(.bottom)
+        }
         .alert("Подтвердите действие",isPresented:$buying){
             Button(gift.mine ? "Снять с продажи":"Купить") {
                 if gift.mine {act("market/list",["serial":String(gift.serial),"price":"0"],"Снято с продажи")}
@@ -171,17 +170,33 @@ struct GiftDetail:View {
                 }
             }
             Button("Отмена",role:.cancel){}
-        } message:{Text(gift.name+" #"+gift.displayID+" · "+String(gift.price)+" ⭐"+(recipient.map{"\nПолучатель — "+displayPhone($0)} ?? ""))}
+        } message:{Text(confirmation(gift))}
         .alert("Предложить цену",isPresented:$bidding) {
             TextField("Звёзды",text:$amount).keyboardType(.numberPad)
             Button("Отправить"){act("market/offer",["ref":gift.ref,"amount":amount],"Предложение отправлено")}.disabled(!(1...1000000).contains(Int(amount) ?? 0))
             Button("Отмена",role:.cancel){}
         } message:{Text("При согласии продавца звёзды спишутся с вашего баланса. Подарок поступит вам. Отозвать предложение можно в разделе «Офферы».")}
+    }
+    private var shareBar:some View {
+            HStack(spacing:18) {
+                Button(copied ? "Скопировано":"Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString;copied=true}
+                ShareLink(item:route.url){Image(systemName:"square.and.arrow.up")}
+                Button("В чат"){sharing=true}
+            }.font(.subheadline)
         .alert("Отправить ссылку в чат",isPresented:$sharing){
             TextField("Номер, #группа или !канал",text:$peer)
             Button("Отправить"){act("messages",["number":peer.hasPrefix("+") ? compactPhone(peer):peer,"body":route.url.absoluteString],"Ссылка отправлена")}.disabled(peer.isEmpty)
             Button("Отмена",role:.cancel){}
         }
+    }
+    private func content(_ gift:Sale)->some View {
+        VStack(spacing:16) {
+            GiftArtwork(sale:gift,large:true)
+            attributes(gift)
+            actions(gift)
+            shareBar
+            Text("Коллекция DwelGram • без блокчейна").font(.footnote).foregroundStyle(.secondary)
+        }.padding(.bottom)
     }
     var body:some View {
         ScrollView {
