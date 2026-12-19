@@ -1,0 +1,171 @@
+import SwiftUI
+import PhotosUI
+
+struct Edition: Identifiable,Decodable {
+    let serial: Int
+    let name,variant:String
+    var id:Int { serial }
+    var color:Color {
+        switch variant {
+        case "Янтарь":return .orange
+        case "Изумруд":return .green
+        case "Лазурь":return .blue
+        default:return .purple
+        }
+    }
+}
+
+struct Portrait: View {
+    let name:String
+    var avatar:String? = nil
+    var side:CGFloat = 42
+    var body: some View {
+        Group {
+            if let avatar,let data = Data(base64Encoded:avatar),let image = UIImage(data:data) {
+                Image(uiImage:image).resizable().scaledToFill()
+            } else {
+                let palette:[Color] = [.blue,.green,.orange,.purple,.pink,.teal]
+                Circle().fill(palette[name.utf8.reduce(0){$0+Int($1)} % palette.count].gradient)
+                    .overlay(Text(name.hasPrefix("+") ? String(name.suffix(2)) : String(name.prefix(1)).uppercased()).font(.system(size:side*0.39,weight:.medium)).foregroundStyle(.white))
+            }
+        }.frame(width:side,height:side).clipShape(Circle())
+    }
+}
+
+@available(iOS 16.0,*)
+struct ProfileEditor:View {
+    let person:DwelProfile
+    let save:([String:String]) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var fields:[String:String] = [:]
+    @State private var photo:PhotosPickerItem?
+    @State private var problem = ""
+    @State private var working = false
+
+    func bind(_ key:String)->Binding<String> {
+        Binding(get:{fields[key] ?? ""},set:{fields[key]=$0})
+    }
+
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section {
+                    PhotosPicker(selection:$photo,matching:.images) {
+                        VStack(spacing:10) {
+                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:100)
+                            Text("Изменить фотографию")
+                        }.frame(maxWidth:.infinity)
+                    }
+                }.listRowBackground(Color.clear)
+                Section {
+                    TextField("Имя",text:bind("name"))
+                    TextField("Фамилия",text:bind("surname"))
+                } footer: { Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.") }
+                Section {
+                    HStack {
+                        TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(1...4)
+                        Text(String(70 - (fields["bio"] ?? "").count)).foregroundColor(.secondary)
+                    }
+                } footer:{ Text("Раздел «О себе» виден всем.") }
+                Section {
+                    Label("День рождения",systemImage:"birthday.cake.fill")
+                    TextField("ГГГГ-ММ-ДД",text:bind("birthday"))
+                } footer:{Text("Дату видите только вы.")}
+                Section {
+                    LabeledContent("Номер",value:person.number)
+                    TextField("Имя пользователя без @",text:bind("handle"))
+                    Picker("Персональные цвета",selection:bind("accent")) {
+                        Text("Синий").tag("blue")
+                        Text("Зелёный").tag("green")
+                        Text("Оранжевый").tag("orange")
+                        Text("Фиолетовый").tag("purple")
+                    }
+                    TextField("Канал !имя",text:bind("channel"))
+                    TextField("Автоматизация чатов @бот",text:bind("automation"))
+                } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !problem.isEmpty { Text(problem).foregroundColor(.red) }
+            }
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {Button {dismiss()} label:{Image(systemName:"xmark")}}
+                ToolbarItem(placement:.confirmationAction) {
+                    Button {
+                        working=true
+                        Task { @MainActor in
+                            defer {working=false}
+                            do {try await save(fields);dismiss()} catch {problem=error.localizedDescription}
+                        }
+                    } label:{Image(systemName:"checkmark.circle.fill").font(.title)}
+                    .disabled(working || (fields["name"] ?? "").isEmpty || (fields["bio"] ?? "").count > 70)
+                }
+            }
+            .onAppear {
+                if fields.isEmpty {
+                    fields=["name":person.name ?? "","surname":person.surname ?? "","bio":person.bio ?? "","avatar":person.avatar ?? "","birthday":person.birthday ?? "","handle":person.handle ?? "","accent":person.accent ?? "blue","channel":person.channel ?? "","automation":person.automation ?? ""]
+                }
+            }
+            .task(id:photo) {
+                guard let photo,let bytes=try? await photo.loadTransferable(type:Data.self),let image=UIImage(data:bytes), !Task.isCancelled else{return}
+                let f=UIGraphicsImageRendererFormat()
+                f.scale=1
+                let scale=320/min(image.size.width,image.size.height)
+                let w=image.size.width*scale,h=image.size.height*scale
+                let data=UIGraphicsImageRenderer(size:CGSize(width:320,height:320),format:f).jpegData(withCompressionQuality:0.8){ _ in image.draw(in:CGRect(x:(320-w)/2,y:(320-h)/2,width:w,height:h)) }
+                fields["avatar"]=data.base64EncodedString()
+            }
+        }
+    }
+}
+
+@available(iOS 16.0,*)
+struct People:View {
+    let user:String
+    let recent:[String]
+    let chat:(String)->AnyView
+    @AppStorage("dwelBook") private var book=Data()
+    @State private var query=""
+    @State private var adding=false
+    @State private var alphabetical=true
+    @State private var address=""
+    @State private var name=""
+    var records:[String:[String:String]] { (try? JSONDecoder().decode([String:[String:String]].self,from:book)) ?? [:] }
+    var body:some View {
+        let saved=records[user] ?? [:]
+        let all=Array(Set(recent+Array(saved.keys))).filter { $0 != user && $0.hasPrefix("+") }
+        let sorted=all.sorted { a,b in
+            if alphabetical { return (saved[a] ?? a).localizedCaseInsensitiveCompare(saved[b] ?? b) == .orderedAscending }
+            return (recent.firstIndex(of:a) ?? Int.max) < (recent.firstIndex(of:b) ?? Int.max)
+        }
+        List {
+            ShareLink(item:"Мой номер DwelGram "+user){Label("Пригласить",systemImage:"person.badge.plus")}
+            Section(alphabetical ? "По имени" : "По последней переписке") {
+                ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
+                    NavigationLink {chat(n)} label:{
+                        HStack(spacing:12) {
+                            Portrait(name:saved[n] ?? n)
+                            VStack(alignment:.leading) {
+                                Text(saved[n] ?? n).font(.headline)
+                                if saved[n] != nil { Text(n).font(.subheadline).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+            }
+        }.listStyle(.plain).searchable(text:$query,prompt:"Поиск")
+        .toolbar {
+            ToolbarItem(placement:.navigationBarLeading){Button {alphabetical.toggle()} label:{Image(systemName:"line.3.horizontal.decrease")}}
+            ToolbarItem(placement:.navigationBarTrailing){Button {adding=true} label:{Image(systemName:"plus")}}
+        }
+        .alert("Новый контакт",isPresented:$adding) {
+            TextField("Имя",text:$name)
+            TextField("Номер DwelGram",text:$address).keyboardType(.phonePad)
+            Button("Добавить") {
+                var values=records
+                values[user,default:[:]][address]=name
+                if let data=try? JSONEncoder().encode(values){book=data}
+                name="";address=""
+            }.disabled(name.isEmpty || address.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil)
+            Button("Отмена",role:.cancel){}
+        }
+    }
+}

@@ -47,6 +47,7 @@ struct ThreadScreen: View {
     @State private var messages: [Letter] = []
     @State private var selection: PhotosPickerItem?
     @State private var attachment: Data?
+    @State private var reply:Letter?
     @State private var draft = ""
     @State private var editing: Int?
     @State private var feedback = ""
@@ -86,8 +87,10 @@ struct ThreadScreen: View {
                     try await post("change",["id":String(editing),"body":draft])
                 } else {
                     var fields = ["number":address,"body":draft]
+                    if let reply {fields["replyTo"]=String(reply.id)}
                     if let attachment { fields["photo"] = attachment.base64EncodedString() }
                     try await post("messages",fields)
+                    reply=nil
                     attachment = nil
                     selection = nil
                 }
@@ -105,17 +108,31 @@ struct ThreadScreen: View {
             if item.photo == 1 {
                 ThreadPhoto(load: { try await photoData(item.id) })
             }
-            if !item.body.isEmpty { Text(item.body).font(.system(size: size)) }
-            Text(Date(timeIntervalSince1970: Double(item.sent)), style: .time)
-                .font(.caption2).foregroundColor(.secondary)
+            if let excerpt=item.excerpt {
+                VStack(alignment:.leading,spacing:2) {
+                    Text(item.author==user ? "Вы" : (item.author ?? address)).font(.subheadline.bold()).foregroundColor(mine ? .green : .orange)
+                    Text(excerpt.isEmpty ? "Фотография" : excerpt).lineLimit(2).font(.subheadline)
+                }.padding(6).background((mine ? Color.green : .orange).opacity(0.13))
+                .overlay(alignment:.leading){Rectangle().fill(mine ? Color.green : .orange).frame(width:3)}.clipShape(RoundedRectangle(cornerRadius:5))
+            }
+            HStack(alignment:.bottom,spacing:5) {
+                if let url=Calls.room(item.body) {
+                    Link("Открыть звонок в Jitsi",destination:url)
+                } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
+                HStack(spacing:1) {
+                    Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
+                    if mine {Image(systemName:"checkmark")}
+                }.font(.system(size:11)).foregroundColor(mine ? .green : .secondary).fixedSize()
+            }
         }
-        .padding(11)
-        .background(mine ? ChatPreferences.tint(bubble) : Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: radius))
+        .padding(.horizontal,10).padding(.vertical,6)
+        .background(mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground),
+                    in:RoundedRectangle(cornerRadius:radius))
         .contextMenu {
+            Button("Ответить") { editing=nil; reply=item }
             Button("Скопировать") { UIPasteboard.general.string = item.body }
             if mine {
-                Button("Изменить") { attachment = nil; selection = nil; draft = item.body; editing = item.id }
+                Button("Изменить") { reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }
                 Button("Удалить у всех", role: .destructive) { submit(remove: item.id) }
             }
         }
@@ -127,17 +144,24 @@ struct ThreadScreen: View {
         VStack(spacing: 6) {
             ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 3) {
                         if more { Button("Ранее") { Task { await load(older: true) } } }
                         ForEach(messages) { item in bubble(item).id(item.id) }
-                    }.padding()
+                    }.padding(.horizontal,10).padding(.vertical,8)
                 }
                 .onChange(of: messages.last?.id) { id in
                     if let id { reader.scrollTo(id, anchor: .bottom) }
                 }
                 .refreshable { await load() }
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
-                .background(ChatWallpaper())
+
+            }
+            if let reply {
+                HStack {
+                    Label(reply.body.isEmpty ? "Фотография" : reply.body,systemImage:"arrowshape.turn.up.left.fill").lineLimit(1)
+                    Spacer()
+                    Button {self.reply=nil} label:{Image(systemName:"xmark.circle")}
+                }.padding(10).background(.regularMaterial,in:Capsule()).padding(.horizontal)
             }
             if !feedback.isEmpty { Text(feedback).font(.caption).foregroundColor(.red) }
             if editing != nil {
@@ -149,7 +173,7 @@ struct ThreadScreen: View {
             HStack {
                 if editing == nil {
                     PhotosPicker(selection: $selection, matching: .images) {
-                        Image(systemName: "paperclip").font(.title2)
+                        Image(systemName: "paperclip").font(.title2).foregroundStyle(.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }
                 }
                 Text(draft + " ")
@@ -167,7 +191,7 @@ struct ThreadScreen: View {
                 }.font(.title2).disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ChatWallpaper().ignoresSafeArea())
         .navigationTitle(address)
         .task(id: selection) {
             attachment = nil

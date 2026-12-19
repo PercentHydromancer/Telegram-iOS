@@ -42,6 +42,7 @@ struct ChatPreferences: View {
     static func tint(_ index: Int) -> Color {
         let color: Color = index == 1 ? .blue : index == 2 ? .purple : .green
         return Color(uiColor: UIColor { traits in
+            if index == 0 && traits.userInterfaceStyle != .dark {return UIColor(red:0.88,green:1,blue:0.78,alpha:1)}
             let base = traits.userInterfaceStyle == .dark ? UIColor.black : UIColor.white
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)

@@ -46,6 +46,16 @@ struct DwelProfile: Identifiable, Decodable {
     let gifts: [PlainGift]?
     let serial: Int?
     let animation: String?
+    var surname:String? = nil
+    var handle:String? = nil
+    var bio:String? = nil
+    var birthday:String? = nil
+    var channel:String? = nil
+    var automation:String? = nil
+    var accent:String? = nil
+    var collection:[Edition]? = nil
+    var display:String { [name,surname].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" ") }
+    var color:Color { accent=="orange" ? .orange : accent=="green" ? .green : accent=="purple" ? .purple : .blue }
     var id: String { number }
 }
 
@@ -94,7 +104,10 @@ struct ProfileCard: View {
                             .frame(width: 96, height: 96)
                             .overlay(Text(String(profile.number.suffix(2))).font(.largeTitle.bold()).foregroundColor(.white))
                         }
-                        if let name = profile.name, !name.isEmpty { Text(name).font(.title2.bold()) }
+                        if !profile.display.isEmpty { Text(profile.display).font(.title2.bold()).foregroundColor(profile.color) }
+                        if let handle=profile.handle { Text("@"+handle) }
+                        if let bio=profile.bio,!bio.isEmpty {Text(bio)}
+                        if let channel=profile.channel,!channel.isEmpty {Text(channel)}
                         Text(profile.number).font(.headline).textSelection(.enabled)
                         if let title = profile.title {
                             Label(title, systemImage: "checkmark.seal.fill")
@@ -116,9 +129,27 @@ struct ProfileCard: View {
                                     DwelMotion(name: "GiftUnpack").frame(width: 180,height: 180)
                                     Text(gift.name).font(.title.bold())
                                     Text("В коллекции: "+String(gift.count))
+                                    if profile.stars != nil {
+                                        Button("Улучшить бесплатно") { perform("gifts/upgrade",["gift":gift.name]) }.disabled(working)
+                                        Text("Один обычный подарок станет коллекционным. Отменить улучшение нельзя.").font(.footnote).multilineTextAlignment(.center)
+                                        Text(status)
+                                    }
                                 }.navigationTitle("Обычный подарок")
                             } label: {
                                 Label(gift.name + " × " + String(gift.count), systemImage: "gift.fill")
+                            }
+                        }
+                    }
+                }
+                if let editions=profile.collection {
+                    Section("Коллекционные подарки") {
+                        ForEach(editions) { edition in
+                            HStack {
+                                DwelMotion(name:"GiftUpgraded").frame(width:68,height:68).background(edition.color.opacity(0.18),in:RoundedRectangle(cornerRadius:14))
+                                VStack(alignment:.leading) {
+                                    Text(edition.name+" №"+String(edition.serial)).font(.headline)
+                                    Text(edition.variant).foregroundColor(edition.color)
+                                }
                             }
                         }
                     }
@@ -179,6 +210,9 @@ struct Letter: Identifiable, Decodable {
     let id, sent: Int
     let photo: Int?
     let sender, recipient, body: String
+    var quoted:Int? = nil
+    var excerpt:String? = nil
+    var author:String? = nil
 }
 
 @available(iOS 16.0, *)
@@ -187,6 +221,9 @@ struct Messenger: View {
     @AppStorage("dwelRefresh") private var automatic = true
     @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
+    @State private var me: DwelProfile?
+    @State private var editor=false
+    @State private var invitations:[Letter]=[]
     @State private var stats: DwelStats?
     private let server = "https://dwelgram-mobile-api.onrender.com"
     @State private var number = ""
@@ -261,6 +298,7 @@ struct Messenger: View {
     }
 
     func reset() {
+        me=nil; invitations=[]; editor=false
         DeviceSession.clear()
         profile = nil
         tab = 0; composing = false; archive = false
@@ -323,13 +361,22 @@ struct Messenger: View {
 
     private var settings: some View {
         List {
-                    Section(number) {
-                        Button { UIPasteboard.general.string = number } label: {
-                            Label("Скопировать мой номер", systemImage: "doc.on.doc")
-                        }
-                        Button { openProfile() } label: {
-                            Label("Мой профиль", systemImage: "person.crop.circle")
-                        }
+            Section {
+                VStack(spacing:8) {
+                    Portrait(name:me?.name ?? number,avatar:me?.avatar,side:100)
+                    Text(me?.display ?? "DwelGram").font(.title.bold())
+                    Text(number + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
+                Button {editor=true} label:{Label("Изменить фотографию",systemImage:"camera.badge.plus")}.disabled(me==nil)
+            }
+            Section {
+                Button {openProfile()} label:{Label("Мой профиль",systemImage:"person.crop.circle.fill").foregroundColor(.primary)}
+                Button {openProfile()} label:{LabeledContent("⭐ Звёзды и подарки",value:me?.stars.map{String($0)} ?? "—")}
+            }
+            Section {
+                NavigationLink {thread(number)} label:{Label("Избранное",systemImage:"bookmark.fill")}
+                Button {tab=3} label:{Label("Недавние звонки",systemImage:"phone.fill")}
+                Button {UIPasteboard.general.string=number} label:{Label("Скопировать мой номер",systemImage:"doc.on.doc")}
                         NavigationLink("Оформление и чаты") {
                             Form {
                                 Picker("Оформление", selection: $theme) {
@@ -350,6 +397,44 @@ struct Messenger: View {
                         }
                     }
         }
+    }
+
+    private func readMe() async throws {
+        let data=try await request("profile")
+        me=try JSONDecoder().decode(DwelProfile.self,from:data)
+    }
+
+    private var home:some View {
+        TabView(selection:$tab) {
+            People(user:number,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
+                .tabItem{Label("Контакты",systemImage:"person.crop.circle.fill")}.tag(2)
+            Calls(user:number,letters:invitations) { target,link in
+                _ = try await request("messages",["number":target,"body":link])
+                try await refresh()
+                try await readInvites()
+            }.tabItem{Label("Звонки",systemImage:"phone.fill")}.tag(3)
+            dialogs.tabItem { Label("Чаты",systemImage:"bubble.left.and.bubble.right.fill") }.tag(0)
+            settings.tabItem { Label("Настройки",systemImage:"gearshape.fill") }.tag(1)
+        }
+        .task(id:tab) {
+            do {
+                if tab==1 {try await readMe()}
+                if tab==3 {try await readInvites()}
+            } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
+        }
+        .sheet(isPresented:$editor) {
+            if let me {
+                ProfileEditor(person:me) { fields in
+                    _ = try await request("profile/edit",fields)
+                    try await readMe()
+                }
+            }
+        }
+    }
+
+    private func readInvites() async throws {
+        let data=try await request("messages")
+        invitations=Array(try JSONDecoder().decode([Letter].self,from:data).reversed())
     }
 
     private var dialogs: some View {
@@ -435,10 +520,7 @@ struct Messenger: View {
                 if token.isEmpty {
                     signInForm
                 } else {
-                    TabView(selection: $tab) {
-                        dialogs.tabItem { Label("Чаты",systemImage:"bubble.left.and.bubble.right.fill") }.tag(0)
-                        settings.tabItem { Label("Настройки",systemImage:"gearshape.fill") }.tag(1)
-                    }
+                    home
                 }
             }
             .disabled(busy)
@@ -464,8 +546,12 @@ struct Messenger: View {
                     }
                 }
             }
-            .navigationTitle(token.isEmpty ? "" : (tab == 1 ? "Настройки" : (archive ? "Архив" : "Чаты")))
+            .navigationTitle(token.isEmpty ? "" : (tab == 2 ? "Контакты" : tab == 3 ? "" : tab == 1 ? "" : (archive ? "Архив" : "Чаты")))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !token.isEmpty && tab == 1 {
+                    Button("Изм.") {editor=true}.disabled(me==nil)
+                }
                 if !token.isEmpty && tab == 0 {
                     Button { composing.toggle() } label: { Image(systemName: composing ? "xmark.circle" : "square.and.pencil") }
                         .accessibilityLabel(composing ? "Закрыть" : "Новый диалог")
@@ -484,6 +570,11 @@ struct Messenger: View {
                         peer = space["address"] ?? ""
                         tab = 0; composing = true
                         return "Создано " + peer
+                    }
+                    if path=="gifts/upgrade" {
+                        try await readMe()
+                        profile=nil
+                        return "Подарок улучшен"
                     }
                     openProfile()
                     return "Начислено"
