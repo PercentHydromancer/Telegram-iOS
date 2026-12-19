@@ -6,13 +6,20 @@ import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import closing
-from threading import Lock
+from threading import Lock, BoundedSemaphore
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import bot
 
 app = FastAPI(docs_url=None, redoc_url=None)
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    return JSONResponse(status_code=422,content={"detail":"Invalid input"})
+
 lock = Lock()
 
 rates = defaultdict(deque)
@@ -38,6 +45,8 @@ def digest(token):
 
 @app.post("/approve")
 def issue(data: Number, request: Request):
+    if os.getenv("DWEL_NATIVE_ONLY") == "1":
+        raise HTTPException(404)
     now = time.monotonic()
     with lock, closing(bot.connect()) as db:
         for key in list(rates):
@@ -69,6 +78,7 @@ def issue(data: Number, request: Request):
 
 @app.post("/login")
 def login(data: Login):
+    if os.getenv("DWEL_NATIVE_ONLY") == "1": raise HTTPException(404)
     token = secrets.token_urlsafe(32)
     with closing(bot.connect()) as db, db:
         used = db.execute("""DELETE FROM approvals WHERE ticket=? AND account=?
@@ -88,7 +98,7 @@ def identity(db, auth):
         row = db.execute("SELECT account FROM sessions WHERE token=? AND expires>?",
                          (digest(auth[7:]),time.time())).fetchone()
         if row:
-            return row[0]
+            return row["account"] if isinstance(row,dict) else row[0]
     raise HTTPException(401)
 
 
@@ -117,9 +127,9 @@ def send(data: Letter, authorization: str = Header("")):
         elif not db.execute("SELECT 1 FROM accounts WHERE id=?", (address,)).fetchone():
             raise HTTPException(404)
         insert = "INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)"
-        msg = db.execute(insert,(sender,address,data.body,int(time.time())))
+        message_id = db.execute(insert+" RETURNING id",(sender,address,data.body,int(time.time()))).fetchone()[0]
         if photo:
-            db.execute("INSERT INTO photos VALUES(?,?)",(msg.lastrowid,photo))
+            db.execute("INSERT INTO photos VALUES(?,?)",(message_id,photo))
         if space and space[0]:
             db.execute(insert,(address,sender,space[0],int(time.time())))
     return {"ok":True}
@@ -137,8 +147,8 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
         params = dict(user=identity(db,authorization),number=number,before=before)
-        rows = db.execute(f"""SELECT *,EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS photo FROM messages WHERE {VISIBLE}
-            AND (:number IS NULL OR {DIALOG}=:number) AND (:before IS NULL OR id<:before)
+        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE {VISIBLE}
+            AND (CAST(:number AS TEXT) IS NULL OR {DIALOG}=:number) AND (CAST(:before AS BIGINT) IS NULL OR id<:before)
             ORDER BY id DESC LIMIT 100""",params).fetchall()
         return [dict(row) for row in reversed(rows)]
 
@@ -147,7 +157,7 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
 def dialogs(authorization: str = Header("")):
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute(f"""SELECT *,EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS photo FROM messages WHERE id IN
+        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE id IN
             (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
             ORDER BY id DESC""",dict(user=identity(db,authorization)))
         return [dict(row) for row in rows]
@@ -183,12 +193,16 @@ def logout(authorization: str = Header("")):
 
 
 def is_admin(db, number):
+    native = os.getenv("DWEL_ADMIN_NUMBER","")
+    if native:
+        return number == native and bool(db.execute(
+            "SELECT 1 FROM credentials WHERE account=?", (number,)).fetchone())
     owner = os.getenv("DWEL_ADMIN_ID", "")
     prefix = os.getenv("DWEL_ADMIN_PREFIX", "+7")
     if prefix not in bot.PREFIXES or not owner.isascii() or not owner.isdecimal():
         return False
     row = db.execute("SELECT owner FROM accounts WHERE id=? AND prefix=?", (number, prefix)).fetchone()
-    return bool(row and row[0] > 0 and str(row[0]) == owner)
+    return bool(row and row[0] and row[0] > 0 and str(row[0]) == owner)
 
 
 @app.get("/profile")
@@ -278,3 +292,89 @@ def download(message_id: int, authorization: str = Header("")):
         if not row:
             raise HTTPException(404)
         return Response(content=row[0],media_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
+
+
+# Native DwelGram accounts do not require Telegram.
+
+derivations = BoundedSemaphore(2)
+
+
+class Signup(BaseModel):
+    prefix: Literal["+7","+380","+888"]
+    password: str = Field(min_length=12,max_length=128)
+
+
+class Signin(Number):
+    password: str = Field(min_length=12,max_length=128)
+
+
+def password_hash(password, salt):
+    with derivations:
+        return hashlib.scrypt(password.encode(), salt=salt, n=65536, r=8, p=2, maxmem=96*1024*1024)
+
+
+def limit_auth(request, action, limit):
+    with lock:
+        now = time.monotonic()
+        for key in list(rates):
+            if rates[key][-1] <= now - 600:
+                del rates[key]
+        for key,cap in [(("native",request.client.host,action),limit),("native-total",200)]:
+            times = rates[key]
+            while times and times[0] <= now-600:
+                times.popleft()
+            if len(times) >= cap:
+                raise HTTPException(429)
+            times.append(now)
+
+
+def native_session(db, account):
+    token = secrets.token_urlsafe(32)
+    db.execute("DELETE FROM sessions WHERE expires<=?",(time.time(),))
+    db.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(token),account,int(time.time())+86400))
+    return {"number":account,"token":token}
+
+
+@app.get("/health")
+def health():
+    return {"service":"DwelGram","temporary":os.getenv("DWEL_TEMPORARY")=="1"}
+
+
+@app.post("/register")
+def register(data: Signup, request: Request):
+    limit_auth(request,"register",5)
+    salt = secrets.token_bytes(16)
+    verifier = password_hash(data.password,salt)
+    with closing(bot.connect()) as db, db:
+        for _ in range(10):
+            number = data.prefix + str(10000000 + secrets.randbelow(90000000))
+            if db.execute("INSERT OR IGNORE INTO accounts VALUES(?,NULL,?)",(number,data.prefix)).rowcount:
+                db.execute("INSERT INTO credentials VALUES(?,?,?)",(number,salt,verifier))
+                return native_session(db,number)
+        raise HTTPException(503)
+
+
+@app.post("/signin")
+def signin(data: Signin, request: Request):
+    limit_auth(request,"signin",15)
+    with closing(bot.connect()) as db, db:
+        row = db.execute("SELECT salt,verifier FROM credentials WHERE account=?",(data.number,)).fetchone()
+        actual = password_hash(data.password,row[0] if row else secrets.token_bytes(16))
+        if not row or not secrets.compare_digest(actual,row[1]):
+            raise HTTPException(401)
+        return native_session(db,data.number)
+
+
+@app.middleware("http")
+async def request_limits(request, call_next):
+    if request.method == "POST":
+        size = request.headers.get("content-length","")
+        if not size.isdecimal() or len(size)>9 or int(size)>3000000:
+            return Response(status_code=413)
+        if os.getenv("DWEL_TEMPORARY")=="1":
+            path = os.getenv("DWEL_DB","dwel.db")
+            if os.path.exists(path) and os.stat(path).st_size > 250000000 and request.url.path in ("/register","/messages"):
+                return Response(status_code=507)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response

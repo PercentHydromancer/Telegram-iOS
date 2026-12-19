@@ -1,0 +1,58 @@
+"""PostgreSQL connection for a persistent hosted installation."""
+import os
+import re
+import threading
+import psycopg
+from psycopg.rows import dict_row
+
+ready = False
+init_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, owner BIGINT, prefix TEXT, UNIQUE(owner,prefix));
+CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY REFERENCES accounts(id), salt BYTEA, verifier BYTEA);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, account TEXT, expires BIGINT);
+CREATE TABLE IF NOT EXISTS approvals(ticket TEXT PRIMARY KEY, account TEXT, expires BIGINT, approved INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS collectibles(serial BIGSERIAL PRIMARY KEY, account TEXT UNIQUE, animation TEXT);
+CREATE TABLE IF NOT EXISTS awards(id BIGSERIAL PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created BIGINT);
+CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
+CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
+CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
+CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent BIGINT);
+CREATE TABLE IF NOT EXISTS photos(message BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, jpeg BYTEA NOT NULL);
+CREATE INDEX IF NOT EXISTS received ON messages(recipient,id);
+CREATE INDEX IF NOT EXISTS sent_by ON messages(sender,id);
+"""
+
+
+class Database:
+    row_factory = None
+
+    def __init__(self):
+        global ready
+        self.db = psycopg.connect(os.environ["DATABASE_URL"],connect_timeout=8)
+        if not ready:
+            with init_lock:
+                if not ready:
+                    self.db.execute(SCHEMA)
+                    self.db.commit()
+                    ready = True
+
+    def execute(self, sql, args=()):
+        if "INSERT OR IGNORE INTO" in sql:
+            sql = sql.replace("INSERT OR IGNORE INTO","INSERT INTO")+" ON CONFLICT DO NOTHING"
+        sql = re.sub(r":([a-z]+)",r"%(\1)s",sql) if isinstance(args,dict) else sql.replace("?","%s")
+        cursor = self.db.cursor(row_factory=dict_row if self.row_factory else None)
+        return cursor.execute(sql,args)
+
+    def close(self):
+        self.db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, trace):
+        if kind:
+            self.db.rollback()
+        else:
+            self.db.commit()

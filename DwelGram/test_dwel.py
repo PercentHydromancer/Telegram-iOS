@@ -182,3 +182,19 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.get(path,headers=b).content,base64.b64decode(photo))
         self.client.post("/change",headers=a,json={"id":m["id"]})
         self.assertEqual(self.client.get(path,headers=b).status_code,404)
+
+    @patch.dict(os.environ,DWEL_NATIVE_ONLY="1")
+    def test_native(self):
+        data=dict(prefix="+888",password="test-only-secret-1234")
+        account=self.client.post("/register",json=data).json()
+        n=account["number"]
+        self.assertRegex(n,r"^\+888[0-9]{8}$")
+        auth={"Authorization":"Bearer "+account["token"]}
+        self.assertEqual(self.client.get("/profile",headers=auth).json()["stars"],0)
+        self.assertEqual(self.client.post("/approve",json={"number":n}).status_code,404)
+        self.assertEqual(self.client.post("/signin",json=dict(number=n,password="wrong-passphrase")).status_code,401)
+        self.assertEqual(self.client.post("/signin",json=dict(number=n,password=data["password"])).status_code,200)
+        self.assertFalse(self.client.get("/profile",headers=auth).json()["canAdmin"])
+        with patch.dict(os.environ,DWEL_ADMIN_NUMBER=n):
+            self.assertTrue(self.client.get("/profile",headers=auth).json()["canAdmin"])
+        self.telegram.assert_not_called()

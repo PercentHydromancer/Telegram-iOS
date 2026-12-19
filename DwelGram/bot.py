@@ -11,10 +11,14 @@ BACK = [[("‹ В меню", "home")]]
 
 
 def connect():
+    if os.getenv("DATABASE_URL"):
+        from database import Database
+        return Database()
     db = sqlite3.connect(os.getenv("DWEL_DB", "dwel.db"), timeout=10)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS accounts(
       id TEXT PRIMARY KEY, owner INTEGER, prefix TEXT, UNIQUE(owner,prefix));
+    CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY, salt BLOB, verifier BLOB);
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, account TEXT, expires INTEGER);
     CREATE TABLE IF NOT EXISTS approvals(
