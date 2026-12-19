@@ -24,6 +24,7 @@ PY
 find submodules -name BUILD -type f -exec sed -i '' '/^[[:space:]]*"-warnings-as-errors",/d' {} +
 # Xcode 26 crashes optimizing the nested table editing closure.
 sed -i '' '/module_name = "RichTextEngineEditor",/,/copts = \[/s/copts = \[/copts = ["-Onone",/' submodules/TelegramUI/Components/RichTextEditor/BUILD
+sed -i '' '/module_name = "ShareScreen",/,/copts = \[/s/copts = \[/copts = ["-Onone",/' submodules/TelegramUI/Components/ShareScreen/BUILD
 # Unprovisioned archive for later signing. Do not embed a profile when signing is disabled.
 python3 - <<'PATCH'
 from pathlib import Path
