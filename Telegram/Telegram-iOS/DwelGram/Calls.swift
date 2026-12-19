@@ -18,7 +18,7 @@ struct Calls:View {
     }
     var body:some View {
         List {
-            Button {show=true} label:{Label("Новый звонок",systemImage:"phone.badge.plus")}.disabled(sending)
+            Button {show=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}}.disabled(sending)
             if !problem.isEmpty {Text(problem).foregroundColor(.red)}
             Section("Последние приглашения") {
                 ForEach(letters.filter{Self.room($0.body) != nil && (!incoming || $0.sender != user)}) { letter in
@@ -39,6 +39,7 @@ struct Calls:View {
             }
         }.listStyle(.plain)
         .toolbar {
+            ToolbarItem(placement:.navigationBarTrailing) {GlassControl(icon:"CallIcon",label:"Новый звонок"){show=true}}
             ToolbarItem(placement:.principal) {
                 Picker("Приглашения",selection:$incoming) {
                     Text("Все").tag(false)

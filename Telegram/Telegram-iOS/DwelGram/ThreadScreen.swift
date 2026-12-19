@@ -22,7 +22,7 @@ struct DialogLine: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(name?.isEmpty == false ? name! : String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0))).font(.system(size:16,weight:.semibold)).lineLimit(1)
-                    if item.verified==true {Image(systemName:"checkmark.seal.fill").foregroundColor(Color(dgRGB:0x0a84ff)).accessibilityLabel("Подтверждённый канал")}
+                    if item.verified==true {BadgeMark()}
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
@@ -267,7 +267,7 @@ struct ThreadScreen: View {
             }
             ToolbarItem(placement:.principal) {
                 Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    Text((displayName?.isEmpty == false ? displayName! : address)+(verified ? " ✓" : "")).font(.headline).foregroundStyle(Color.primary)
+                    HStack(spacing:4){ Text(displayName?.isEmpty == false ? displayName! : address).font(.headline);if verified {BadgeMark()} }.foregroundStyle(Color.primary)
                         .lineLimit(1).padding(.horizontal,22).frame(height:40).background(.regularMaterial,in:Capsule())
                 }
             }

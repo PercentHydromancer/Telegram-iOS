@@ -67,11 +67,11 @@ struct ProfileEditor:View {
                     }
                 } footer:{ Text("Раздел «О себе» виден всем.") }
                 Section {
-                    HStack {MenuTitle("День рождения","Cake");TextField("ГГГГ-ММ-ДД",text:bind("birthday")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
+                    HStack {MenuTitle("День рождения","Cake").fixedSize(horizontal:true,vertical:false);TextField("ГГГГ-ММ-ДД",text:bind("birthday")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
                 } footer:{Text("Дату видите только вы.")}
                 Section {
                     HStack {MenuTitle("Номер","Phone");Spacer();Text(person.number).foregroundStyle(.secondary)}
-                    HStack {MenuTitle("Имя пользователя","Link");TextField("имя",text:bind("handle")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
+                    HStack {MenuTitle("Имя пользователя","Link").fixedSize(horizontal:true,vertical:false);TextField("имя",text:bind("handle")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
                     Picker(selection:bind("accent")) {
                         Text("Синий").tag("blue")
                         Text("Зелёный").tag("green")
@@ -79,13 +79,13 @@ struct ProfileEditor:View {
                         Text("Фиолетовый").tag("purple")
                     } label:{MenuTitle("Персональные цвета","Brush")}
                     HStack {MenuTitle("Канал","Channel");TextField("!имя",text:bind("channel")).multilineTextAlignment(.trailing)}
-                    HStack {MenuTitle("Автоматизация чатов","Chatbot");TextField("@бот",text:bind("automation")).multilineTextAlignment(.trailing)}
+                    HStack {MenuTitle("Автоматизация чатов","Chatbot").layoutPriority(1);TextField("@бот",text:bind("automation")).multilineTextAlignment(.trailing)}
                 } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if !problem.isEmpty { Text(problem).foregroundColor(.red) }
             }
             .toolbar {
-                ToolbarItem(placement:.cancellationAction) {Button {dismiss()} label:{Image(systemName:"xmark")}}
+                ToolbarItem(placement:.cancellationAction) {GlassControl(system:"xmark",label:"Закрыть"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction) {
                     Button {
                         working=true
@@ -93,7 +93,7 @@ struct ProfileEditor:View {
                             defer {working=false}
                             do {try await save(fields);dismiss()} catch {problem=error.localizedDescription}
                         }
-                    } label:{Image(systemName:"checkmark.circle.fill").font(.title)}
+                    } label:{Image(systemName:"checkmark").font(.title2).foregroundColor(.white).frame(width:42,height:42).background(Color(dgRGB:0x008cff),in:Circle())}
                     .disabled(working || (fields["name"] ?? "").isEmpty || (fields["bio"] ?? "").count > 70)
                 }
             }
@@ -152,8 +152,8 @@ struct People:View {
             }
         }.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")
         .toolbar {
-            ToolbarItem(placement:.navigationBarLeading){Button {alphabetical.toggle()} label:{Image(systemName:"line.3.horizontal.decrease")}}
-            ToolbarItem(placement:.navigationBarTrailing){Button {adding=true} label:{Image(systemName:"plus")}}
+            ToolbarItem(placement:.navigationBarLeading){GlassControl(system:"line.3.horizontal.decrease",label:"Сортировка"){alphabetical.toggle()}}
+            ToolbarItem(placement:.navigationBarTrailing){GlassControl(system:"plus",label:"Добавить контакт"){adding=true}}
         }
         .alert("Новый контакт",isPresented:$adding) {
             TextField("Имя",text:$name)

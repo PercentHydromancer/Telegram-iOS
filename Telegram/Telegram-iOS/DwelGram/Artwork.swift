@@ -93,3 +93,41 @@ func peerGradient(_ value:String)->LinearGradient {
     let palette=avatarPlaceholderGradientColors[hash % avatarPlaceholderGradientColors.count]
     return LinearGradient(colors:palette.map{Color(uiColor:$0)},startPoint:.bottom,endPoint:.top)
 }
+
+struct BadgeMark:View {
+    var body:some View {
+        ZStack {
+            bundledArt("DGPeerVerifiedIconBackground").renderingMode(.template).resizable().scaledToFit().foregroundColor(Color(dgRGB:0x0a84ff))
+            bundledArt("DGPeerVerifiedIconForeground").renderingMode(.template).resizable().scaledToFit().foregroundColor(.white)
+        }.frame(width:17,height:17).accessibilityLabel("Подтверждённый канал")
+    }
+}
+
+@available(iOS 16.0,*)
+struct GlassControl:View {
+    var icon:String?=nil
+    var text:String?=nil
+    var system:String?=nil
+    var accent=false
+    let label:String
+    let action:()->Void
+    var body:some View {
+        Button(action:action) {
+            Group {
+                if let icon {
+                    bundledArt("DG"+icon).renderingMode(.template).resizable().scaledToFit().frame(width:24,height:24)
+                } else if let system {
+                    Image(systemName:system).font(.system(size:20))
+                } else {
+                    Text(text ?? label).font(.system(size:17,weight:.medium)).padding(.horizontal,12)
+                }
+            }
+            .frame(minWidth:42,minHeight:42)
+            .foregroundColor(accent ? .white : .primary)
+            .background {if !accent {Capsule().fill(.regularMaterial)}}
+            .background(accent ? Color(dgRGB:0x008cff) : .clear,in:Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.7),lineWidth:0.7))
+            .shadow(color:.black.opacity(0.06),radius:12,y:4)
+        }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+}

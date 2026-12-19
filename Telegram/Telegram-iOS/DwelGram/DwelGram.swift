@@ -386,44 +386,71 @@ struct Messenger: View {
         if let updated = try? JSONEncoder().encode(map) { store.wrappedValue = updated }
     }
 
-    private var settings: some View {
+    @State private var showQR=false
+    @State private var settingsSearch=false
+    @State private var settingText=""
+    @State private var editingList=false
+    private func showSetting(_ name:String)->Bool {
+        !settingsSearch || settingText.isEmpty || name.localizedCaseInsensitiveContains(settingText)
+    }
+
+    private var appearance:some View {
+        Form {
+            Picker("Оформление", selection: $theme) {
+                Text("Системное").tag(0)
+                Text("Светлое").tag(1)
+                Text("Тёмное").tag(2)
+            }
+            Text("Размер текста").font(.system(size:fontSize))
+            Slider(value:$fontSize,in:14...28,step:1)
+            Toggle("Обновлять чаты каждые 10 секунд",isOn:$automatic)
+            ChatPreferences()
+            NavigationLink("Анимации") {MotionGallery()}
+        }.navigationTitle("Оформление и чаты")
+    }
+
+    private var settings:some View {
         List {
             Section {
                 VStack(spacing:8) {
                     Portrait(name:me?.name ?? number,avatar:me?.avatar,side:100)
-                    Text(me?.display ?? "DwelGram").font(.title.bold())
+                    Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold))
                     Text(number + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
-                Button {editor=true} label:{Label("Изменить фотографию",systemImage:"camera.badge.plus")}.disabled(me==nil)
-            }
-            Section {
-                Button {openProfile()} label:{MenuTitle("Мой профиль","Profile")}
-                Button {openProfile()} label:{HStack { MenuTitle("Звёзды и подарки","Stars");Spacer();Text(me?.stars.map{String($0)} ?? "—").foregroundStyle(.secondary) }}
-            }
-            Section {
-                NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}
-                Button {tab=3} label:{MenuTitle("Недавние звонки","Phone")}
-                Button {UIPasteboard.general.string=number} label:{MenuTitle("Скопировать мой номер","ChangePhone")}
-                        NavigationLink {
-                            Form {
-                                Picker("Оформление", selection: $theme) {
-                                    Text("Системное").tag(0)
-                                    Text("Светлое").tag(1)
-                                    Text("Тёмное").tag(2)
-                                }
-                                Text("Размер текста").font(.system(size: fontSize))
-                                Slider(value: $fontSize, in: 14...28, step: 1)
-                                Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
-                                ChatPreferences()
-                                NavigationLink("Анимации") { MotionGallery() }
-                            }.navigationTitle("Оформление и чаты")
-                        } label:{MenuTitle("Оформление и чаты","Appearance")}
-                        Button { run { try await refresh() } } label:{MenuTitle("Обновить сообщения","Messages")}
-                        Button("Выйти", role: .destructive) {
-                            run { _ = try await request("logout", [:]); reset() }
+                if settingsSearch {TextField("Поиск по настройкам",text:$settingText)}
+                if showSetting("Изменить фотографию") {
+                    Button {editor=true} label:{
+                        HStack(spacing:14) {
+                            bundledArt("DGSetAvatar").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30)
+                            Text("Изменить фотографию")
                         }
-                    }
-        }
+                    }.disabled(me==nil)
+                }
+            }
+            if showSetting("Мой профиль") {
+                Section {
+                    Button {openProfile()} label:{MenuTitle("Мой профиль","Profile")}.tint(.primary)
+                }
+            }
+            if showSetting("Звёзды и подарки") {
+                Section {
+                    Button {openProfile()} label:{
+                        HStack { MenuTitle("Звёзды и подарки","Stars");Spacer();Text(me?.stars.map{String($0)} ?? "—").foregroundStyle(.secondary) }
+                    }.tint(.primary)
+                }
+            }
+            Section {
+                if showSetting("Избранное") {NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}}
+                if showSetting("Недавние звонки") {Button {tab=3} label:{MenuTitle("Недавние звонки","Phone")}.tint(.primary)}
+                if showSetting("Оформление и чаты") {NavigationLink {appearance} label:{MenuTitle("Оформление и чаты","Appearance")}}
+                if showSetting("Эмодзи и анимации") {NavigationLink {MotionGallery()} label:{MenuTitle("Эмодзи и анимации","Sticker")}}
+                if showSetting("Скопировать мой номер") {Button {UIPasteboard.general.string=number} label:{MenuTitle("Скопировать мой номер","ChangePhone")}.tint(.primary)}
+            }
+            Section {
+                Button("Выйти",role:.destructive){run {_ = try await request("logout",[:]);reset()}}
+            }
+        }.environment(\.defaultMinListRowHeight,52)
+        .sheet(isPresented:$showQR){ProfileQR(number:number)}
     }
 
     private func readMe() async throws {
@@ -523,7 +550,10 @@ struct Messenger: View {
                 let address = item.address(for:number)
                 NavigationLink { thread(address) } label: {
                     DialogLine(item:item,user:number,name:contacts[address] ?? peers[address]?.display,avatar:peers[address]?.avatar)
-                    if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
+                    if editingList {
+                        Button {toggle(address,$pins)} label:{Image(systemName:pinned.contains(address) ? "pin.slash":"pin")}.buttonStyle(.borderless)
+                        Button {toggle(address,$archived)} label:{Image(systemName:archive ? "tray.and.arrow.up":"archivebox")}.buttonStyle(.borderless)
+                    } else if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
                 }
                 .task(id:address){await loadPeer(address)}
                 .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:14))
@@ -632,12 +662,22 @@ struct Messenger: View {
             .navigationTitle(token.isEmpty ? "" : (tab == 2 ? "Контакты" : tab == 3 ? "" : tab == 1 ? "" : (archive ? "Архив" : "Чаты")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !token.isEmpty && tab == 1 {
-                    Button("Изм.") {editor=true}.disabled(me==nil)
+                ToolbarItem(placement:.navigationBarLeading) {
+                    if !token.isEmpty && tab==1 {
+                        GlassControl(icon:"QrButtonIcon",label:"Мой QR-код"){showQR=true}
+                    } else if !token.isEmpty && tab==0 {
+                        GlassControl(text:editingList ? "Готово":"Изм.",label:"Изменить список"){editingList.toggle()}
+                    }
                 }
-                if !token.isEmpty && tab == 0 {
-                    Button { composing.toggle() } label: { Image(systemName: composing ? "xmark" : "square.and.pencil").foregroundColor(.white).frame(width:40,height:40).background(Color(dgRGB:0x008cff),in:Circle()) }
-                        .accessibilityLabel(composing ? "Закрыть" : "Новый диалог")
+                ToolbarItem(placement:.navigationBarTrailing) {
+                    if !token.isEmpty && tab==1 {
+                        HStack(spacing:10) {
+                            GlassControl(icon:"SearchIcon",label:"Поиск"){settingsSearch.toggle();settingText=""}
+                            GlassControl(text:"Изм.",label:"Редактировать профиль"){editor=true}.disabled(me==nil)
+                        }
+                    } else if !token.isEmpty && tab==0 {
+                        GlassControl(icon:"ComposeIcon",accent:true,label:"Новый диалог"){composing.toggle()}
+                    }
                 }
             }
             .toolbar(token.isEmpty ? .hidden : .visible, for: .navigationBar)

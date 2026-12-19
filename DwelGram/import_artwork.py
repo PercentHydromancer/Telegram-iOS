@@ -10,3 +10,6 @@ for key in "Profile Stars Cake ChangePhone Channel Brush Chatbot Phone Appearanc
 for key in ["IconAttachment","IconMicrophone","AccessoryIconStickers"]:
     folder = root / "Chat/Input/Text" / (key+".imageset")
     shutil.copyfile(next(folder.glob("*@3x.png")), dest/("DG"+key+".png"))
+for path in ["Chat List/PeerVerifiedIconBackground","Chat List/PeerVerifiedIconForeground","Chat List/ComposeIcon","Chat List/SearchIcon","Settings/QrButtonIcon","Settings/SetAvatar","Call List/CallIcon","Call List/NewCallListIcon"]:
+    folder = root / (path+".imageset")
+    subprocess.run(["pdftocairo","-png","-singlefile","-transp","-scale-to","90",*folder.glob("*.pdf"),dest/("DG"+path.split("/")[-1])],check=True)

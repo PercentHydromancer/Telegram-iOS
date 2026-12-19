@@ -1,3 +1,4 @@
+# Verify native toolbar placements and channel badge assets.
 # Check the BotFather row, emoji switch and bundled icon rendering.
 # Compare Telegram tab artwork, contacts actions and call filters.
 # Verify voice controls in the full-screen chat.
