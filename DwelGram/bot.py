@@ -31,6 +31,9 @@ def connect():
     CREATE TABLE IF NOT EXISTS awards(
       id INTEGER PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
+    CREATE TABLE IF NOT EXISTS visibility(account TEXT PRIMARY KEY, birthday TEXT, bio TEXT, online TEXT);
+    CREATE TABLE IF NOT EXISTS activity(account TEXT PRIMARY KEY, seen BIGINT);
+    CREATE TABLE IF NOT EXISTS accepted_calls(message BIGINT PRIMARY KEY, joined BIGINT);
     CREATE TABLE IF NOT EXISTS badges(address TEXT PRIMARY KEY, actor TEXT);
     CREATE TABLE IF NOT EXISTS botkeys(address TEXT PRIMARY KEY, fingerprint TEXT UNIQUE, label TEXT);
     CREATE TABLE IF NOT EXISTS usernames(handle TEXT PRIMARY KEY, target TEXT UNIQUE, assigned INTEGER);

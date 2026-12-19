@@ -323,3 +323,34 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(post("/profile/edit",b,name="Neo",handle="newname").status_code,403)
         self.assertEqual(post("/admin/verify",a,channel="!News",enabled=False).status_code,200)
         self.assertFalse(self.client.get("/dialogs",headers=b).json()[0]["verified"])
+
+    def test_birthday_and_privacy(self):
+        a,b=self.auth(10),self.auth(11)
+        def change(day,**kwargs):
+            return self.client.post("/profile/edit",headers=a,json=dict(name="Анна",birthday=day,bio="тест",**kwargs))
+        def public():
+            return self.client.get("/profile",headers=b,params={"number":self.number(10)}).json()
+        for bad in ["1900-02-29","--02-30","--04-31","2100-01-01","1899-12-31","20240101","--00-10"]:
+            self.assertEqual(change(bad).status_code,422)
+        for day in ("2000-02-29","--02-29","--12-31",""):
+            self.assertEqual(change(day).status_code,200)
+            self.assertEqual(self.client.get("/profile",headers=a).json()["birthday"],day)
+            self.assertNotIn("birthday",public())
+        self.assertEqual(change("--02-29",birthdayVisibility="all",bioVisibility="nobody",onlineVisibility="all").status_code,200)
+        self.client.get("/dialogs",headers=a)
+        self.assertIn("lastSeen",public())
+        self.assertEqual(public()["birthday"],"--02-29")
+        self.assertNotIn("bio",public())
+        change("")
+        self.assertNotIn("lastSeen",public())
+
+    def test_call_visibility(self):
+        a,b,c=self.auth(10),self.auth(11),self.auth(12)
+        self.client.post("/messages",headers=a,json={"number":self.number(11),"body":"https://meet.jit.si/DwelGram-00000000-0000-0000-0000-000000000001"})
+        def history(h):return self.client.get("/calls",headers=h).json()
+        self.assertEqual(history(c),[])
+        item=history(b)[0]
+        self.assertIsNone(item["joined"])
+        for h,status in [(a,404),(c,404),(b,200)]:
+            self.assertEqual(self.client.post("/calls/join",headers=h,json={"id":item["id"]}).status_code,status)
+        self.assertTrue(history(a)[0]["joined"])

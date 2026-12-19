@@ -180,7 +180,10 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
 
 @app.get("/dialogs")
 def dialogs(authorization: str = Header("")):
-    with closing(bot.connect()) as db:
+    with closing(bot.connect()) as db,db:
+        person=identity(db,authorization)
+        if db.execute("SELECT 1 FROM visibility WHERE account=? AND online='all'",(person,)).fetchone():
+            db.execute("INSERT INTO activity VALUES(?,?) ON CONFLICT(account) DO UPDATE SET seen=excluded.seen",(person,int(time.time())))
         db.row_factory = sqlite3.Row
         rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM voices WHERE message=messages.id) AS INTEGER) AS voice,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE id IN
             (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
@@ -208,6 +211,7 @@ def change(data: Change, authorization: str = Header("")):
             raise HTTPException(422)
         if not action.rowcount:
             raise HTTPException(404)
+        db.execute("DELETE FROM accepted_calls WHERE message=?",(data.id,))
     return {"ok":True}
 
 
@@ -251,7 +255,18 @@ def profile(authorization: str = Header(""), number: str | None = None):
             result.update(dict(zip(["surname","bio","handle","birthday","accent","channel","automation"],details)))
             if target != user:
                 result.pop("automation")
-                result.pop("birthday")
+        visibility=db.execute("SELECT birthday,bio,online FROM visibility WHERE account=?",(target,)).fetchone() or ("nobody","all","nobody")
+        if user==target:
+            if details: result.update(birthdayVisibility=visibility[0],bioVisibility=visibility[1],onlineVisibility=visibility[2])
+        else:
+            if visibility[0]!="all":
+                result.pop("birthday",None)
+            if visibility[1]!="all":
+                result.pop("bio",None)
+            if visibility[2]=="all":
+                stamp=db.execute("SELECT seen FROM activity WHERE account=?",(target,)).fetchone()
+                if stamp:
+                    result["lastSeen"]=stamp[0]
         public_name=db.execute("SELECT handle FROM usernames WHERE target=?",(target,)).fetchone()
         if public_name:
             result["handle"]=public_name[0]
@@ -475,7 +490,10 @@ class EditProfile(BaseModel):
     bio: str = Field(default="",max_length=70)
     avatar: str = Field(default="",max_length=400000)
     handle: str = Field(default="",pattern=r"^(?:[a-zA-Z][a-zA-Z0-9_]{0,31})?$")
-    birthday: str = Field(default="",max_length=10)
+    birthday: str = Field(default="",pattern=r"^(?:(?:[0-9]{4}-|--)[0-9]{2}-[0-9]{2})?$")
+    birthdayVisibility: Literal["all","nobody"]="nobody"
+    bioVisibility: Literal["all","nobody"]="all"
+    onlineVisibility: Literal["all","nobody"]="nobody"
     accent: Literal["blue","green","purple","orange"] = "blue"
     channel: str = Field(default="",max_length=33)
     automation: str = Field(default="",max_length=33)
@@ -489,8 +507,13 @@ def edit_profile(data: EditProfile, authorization: str = Header("")):
         if not data.name.strip():
             raise HTTPException(422)
         try:
-            if data.birthday and datetime.date.fromisoformat(data.birthday)>datetime.date.today():
-                raise ValueError()
+            if data.birthday:
+                if data.birthday.startswith("--"):
+                    datetime.date.fromisoformat("2024"+data.birthday[1:])
+                else:
+                    day=datetime.date.fromisoformat(data.birthday)
+                    if day.year<1900 or day>datetime.date.today():
+                        raise ValueError()
             if data.avatar:
                 raw = base64.b64decode(data.avatar,validate=True)
                 if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
@@ -508,6 +531,10 @@ def edit_profile(data: EditProfile, authorization: str = Header("")):
         db.execute("DELETE FROM details WHERE account=?",(user,))
         if not db.execute("INSERT OR IGNORE INTO details VALUES(?,?,?,?,?,?,?,?)",(user,data.surname,data.bio,data.handle.lower() or None,data.birthday,data.accent,data.channel,data.automation)).rowcount:
             raise HTTPException(409)
+        db.execute("DELETE FROM visibility WHERE account=?",(user,))
+        db.execute("INSERT INTO visibility VALUES(?,?,?,?)",(user,data.birthdayVisibility,data.bioVisibility,data.onlineVisibility))
+        if data.onlineVisibility!="all":
+            db.execute("DELETE FROM activity WHERE account=?",(user,))
         db.execute("DELETE FROM identities WHERE account=?",(user,))
         db.execute("INSERT INTO identities VALUES(?,?,?)",(user,data.name.strip(),data.avatar))
     return {"ok":True}
@@ -720,3 +747,28 @@ def bot_send(data:BotMessage,request:Request,authorization:str=Header("")):
         sent=int(time.time())
         mid=db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?) RETURNING id",(address,data.chat_id,data.text,sent)).fetchone()[0]
         return {"ok":True,"result":{"message_id":mid,"date":sent,"text":data.text,"chat":{"id":data.chat_id,"type":"private"}}}
+
+
+@app.get("/calls")
+def call_history(authorization:str=Header("")):
+    with closing(bot.connect()) as db:
+        user=identity(db,authorization)
+        db.row_factory=sqlite3.Row
+        return [dict(row) for row in db.execute("""SELECT id,sender,recipient,body,sent,joined FROM messages
+            LEFT JOIN accepted_calls ON message=id WHERE (sender=? OR recipient=?)
+            AND substr(sender,1,1)='+' AND substr(recipient,1,1)='+' AND body LIKE 'https://meet.jit.si/DwelGram-%'
+            ORDER BY id DESC LIMIT 200""",(user,user))]
+
+
+class Join(BaseModel):
+    id:int=Field(gt=0)
+
+
+@app.post("/calls/join")
+def accept_invitation(data:Join,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        if not db.execute("SELECT 1 FROM messages WHERE id=? AND recipient=? AND body LIKE 'https://meet.jit.si/DwelGram-%'",(data.id,user)).fetchone():
+            raise HTTPException(404)
+        db.execute("INSERT OR IGNORE INTO accepted_calls VALUES(?,?)",(data.id,int(time.time())))
+        return {"ok":True}
