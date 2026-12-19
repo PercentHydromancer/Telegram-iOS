@@ -254,3 +254,33 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(send(b,12,replyTo=mid).status_code,422)
         self.assertEqual(send(b,10,replyTo=mid).status_code,200)
         self.assertEqual(self.client.get("/messages",headers=a).json()[-1]["excerpt"],"hello")
+
+    def test_voice_access(self):
+        import base64
+        a,b,c=self.auth(10),self.auth(11),self.auth(12)
+        raw=b"0000ftypM4A "+b"0"*30+b"mdat"
+        def send(value):
+            return self.client.post("/messages",headers=a,json=dict(number=self.number(11),voice=base64.b64encode(value).decode()))
+        self.assertEqual(send(b"bad").status_code,422)
+        self.assertEqual(send(raw).status_code,200)
+        msg=self.client.get("/messages",headers=b).json()[0]
+        self.assertEqual(msg["voice"],1)
+        path="/voices/"+str(msg["id"])
+        self.assertEqual(self.client.get(path,headers=c).status_code,404)
+        self.assertEqual(self.client.get(path,headers=b).content,raw)
+        self.client.post("/change",headers=a,json={"id":msg["id"]})
+        self.assertEqual(self.client.get(path,headers=b).status_code,404)
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_gift_transfer(self):
+        a,b=self.auth(10),self.auth(11)
+        def profile(h):return self.client.get("/profile",headers=h).json()
+        self.client.post("/admin/award",headers=a,json=dict(number=self.number(10),stars=20,gift="Роза"))
+        gift=dict(number=self.number(11),gift="Роза")
+        self.assertEqual(self.client.post("/gifts/send",headers=a,json=gift).status_code,200)
+        self.assertEqual(self.client.post("/gifts/send",headers=a,json=gift).status_code,409)
+        self.assertEqual((profile(a)["stars"],profile(b)["stars"]),(20,0))
+        serial=self.client.post("/gifts/upgrade",headers=b,json=dict(gift="Роза")).json()["serial"]
+        self.assertEqual(self.client.post("/gifts/send",headers=b,json=dict(number=self.number(10),serial=serial)).status_code,200)
+        self.assertEqual(profile(a)["collection"][0]["serial"],serial)
+        self.assertEqual(profile(b)["stars"],0)

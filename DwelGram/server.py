@@ -34,6 +34,7 @@ class Login(Number):
 
 
 class Letter(BaseModel):
+    voice: str | None = Field(default=None,max_length=2000000)
     replyTo: int | None = Field(default=None,gt=0)
     number: str = Field(min_length=2,max_length=40)
     body: str = Field(default="", max_length=4000)
@@ -115,7 +116,15 @@ def send(data: Letter, authorization: str = Header("")):
                 raise HTTPException(422)
             if not photo.startswith(b"\xff\xd8\xff") or not photo.endswith(b"\xff\xd9"):
                 raise HTTPException(422)
-        if not data.body.strip() and not photo:
+        audio = None
+        if data.voice:
+            try:
+                audio = base64.b64decode(data.voice,validate=True)
+            except ValueError:
+                raise HTTPException(422)
+            if photo or len(audio)<32 or audio[4:8]!=b"ftyp" or b"mdat" not in audio:
+                raise HTTPException(422)
+        if not data.body.strip() and not photo and not audio:
             raise HTTPException(422)
         address = data.number
         space = db.execute("SELECT reply,creator FROM spaces WHERE address=?", (address,)).fetchone()
@@ -129,6 +138,8 @@ def send(data: Letter, authorization: str = Header("")):
             raise HTTPException(404)
         insert = "INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)"
         message_id = db.execute(insert+" RETURNING id",(sender,address,data.body,int(time.time()))).fetchone()[0]
+        if audio:
+            db.execute("INSERT INTO voices VALUES(?,?)",(message_id,audio))
         if data.replyTo:
             if not db.execute(f"SELECT 1 FROM messages WHERE id=:original AND id<:current AND {VISIBLE} AND {DIALOG}=:peer",
                               dict(original=data.replyTo,current=message_id,user=sender,peer=address)).fetchone():
@@ -157,7 +168,7 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
         params = dict(user=identity(db,authorization),number=number,before=before)
-        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo,
+        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM voices WHERE message=messages.id) AS INTEGER) AS voice,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo,
             (SELECT original FROM quotes WHERE message=messages.id) AS quoted,
             (SELECT m.body FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS excerpt,
             (SELECT m.sender FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS author
@@ -171,7 +182,7 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
 def dialogs(authorization: str = Header("")):
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
-        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE id IN
+        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM voices WHERE message=messages.id) AS INTEGER) AS voice,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE id IN
             (SELECT max(id) FROM messages WHERE {VISIBLE} GROUP BY {DIALOG})
             ORDER BY id DESC""",dict(user=identity(db,authorization)))
         return [dict(row) for row in rows]
@@ -309,6 +320,16 @@ def create_space(data: Space, authorization: str = Header("")):
             db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",
                        (actor,address,"Канал создан" if data.channel else "Чат создан",int(time.time())))
         return {"address":address}
+
+
+@app.get("/voices/{message_id}")
+def download_voice(message_id: int, authorization: str = Header("")):
+    with closing(bot.connect()) as db:
+        row = db.execute(f"""SELECT audio FROM voices JOIN messages ON messages.id=voices.message
+            WHERE message=:id AND {VISIBLE}""",dict(id=message_id,user=identity(db,authorization))).fetchone()
+        if not row:
+            raise HTTPException(404)
+        return Response(content=row[0],media_type="audio/mp4")
 
 
 @app.get("/photos/{message_id}")
@@ -494,3 +515,32 @@ def upgrade(data: Upgrade, authorization: str = Header("")):
         if not item or not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],secrets.choice(["Янтарь","Лазурь","Аметист","Изумруд"]))).rowcount:
             raise HTTPException(409)
         return {"serial":item[0]}
+
+
+class Transfer(Number):
+    gift: str = Field(default="",max_length=40)
+    serial: int | None = Field(default=None,gt=0)
+
+
+@app.post("/gifts/send")
+def transfer(data: Transfer, authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        user = identity(db,authorization)
+        if user==data.number or not db.execute("SELECT 1 FROM accounts WHERE id=?",(data.number,)).fetchone():
+            raise HTTPException(422)
+        if data.serial:
+            row = db.execute("SELECT id,gift FROM awards JOIN upgrades ON award=id WHERE id=? AND account=?",(data.serial,user)).fetchone()
+        else:
+            row = db.execute("SELECT id,gift FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
+        if not row:
+            raise HTTPException(409)
+        # Star credits stay with the original recipient, even for combined awards.
+        credit = db.execute("UPDATE awards SET stars=stars WHERE id=? AND account=? RETURNING stars",(row[0],user)).fetchone()
+        if not credit:
+            raise HTTPException(409)
+        if credit[0]:
+            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(user,user,credit[0],int(time.time())))
+        if not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=? AND EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id)=? RETURNING id",(data.number,row[0],user,bool(data.serial))).fetchone():
+            raise HTTPException(409)
+        db.execute("INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)",(user,data.number,"🎁 "+row[1]+(" №"+str(row[0]) if data.serial else ""),int(time.time())))
+    return {"ok":True}

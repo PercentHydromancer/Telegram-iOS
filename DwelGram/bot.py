@@ -36,10 +36,12 @@ def connect():
     CREATE TABLE IF NOT EXISTS quotes(message BIGINT PRIMARY KEY, original BIGINT);
     CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
     CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
+    CREATE TABLE IF NOT EXISTS voices(message BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, audio BYTEA NOT NULL);
     CREATE TABLE IF NOT EXISTS photos(
       message INTEGER PRIMARY KEY, jpeg BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS messages(
       id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
+    CREATE TRIGGER IF NOT EXISTS remove_voice AFTER DELETE ON messages BEGIN DELETE FROM voices WHERE message=OLD.id; END;
     CREATE TRIGGER IF NOT EXISTS remove_quote AFTER DELETE ON messages BEGIN DELETE FROM quotes WHERE message=OLD.id OR original=OLD.id; END;
     CREATE TRIGGER IF NOT EXISTS remove_photo AFTER DELETE ON messages
     BEGIN DELETE FROM photos WHERE message=OLD.id; END;
