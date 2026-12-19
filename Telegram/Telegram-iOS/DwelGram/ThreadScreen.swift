@@ -24,7 +24,7 @@ struct DialogLine: View {
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.caption).foregroundColor(.secondary)
                 }
-                if preview { Text((item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
+                if preview { Text((item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
         }
         .padding(.vertical, 4)
@@ -38,7 +38,11 @@ struct ThreadScreen: View {
     let user: String
     let address: String
     let fetch: (Int?) async throws -> [Letter]
+    @StateObject private var recording=ClipRecorder()
+    @State private var callPrompt=false
+    @Environment(\.openURL) private var openURL
     let photoData: (Int) async throws -> Data
+    let voiceData: (Int) async throws -> Data
     let post: (String,[String:String]) async throws -> Void
     let showProfile: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -88,8 +92,10 @@ struct ThreadScreen: View {
                 } else {
                     var fields = ["number":address,"body":draft]
                     if let reply {fields["replyTo"]=String(reply.id)}
+                    if let audio=recording.clip {fields["voice"]=audio.base64EncodedString()}
                     if let attachment { fields["photo"] = attachment.base64EncodedString() }
                     try await post("messages",fields)
+                    recording.discard()
                     reply=nil
                     attachment = nil
                     selection = nil
@@ -105,6 +111,9 @@ struct ThreadScreen: View {
         let mine = item.sender == user
         return VStack(alignment: .leading, spacing: 4) {
             if !mine && address.hasPrefix("#") { Text(item.sender).font(.caption.bold()).foregroundColor(.blue) }
+            if item.voice==1 {
+                VoicePlayer {try await voiceData(item.id)}
+            }
             if item.photo == 1 {
                 ThreadPhoto(load: { try await photoData(item.id) })
             }
@@ -132,7 +141,7 @@ struct ThreadScreen: View {
             Button("Ответить") { editing=nil; reply=item }
             Button("Скопировать") { UIPasteboard.general.string = item.body }
             if mine {
-                Button("Изменить") { reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }
+                Button("Изменить") { recording.discard(); reply=nil; attachment = nil; selection = nil; draft = item.body; editing = item.id }
                 Button("Удалить у всех", role: .destructive) { submit(remove: item.id) }
             }
         }
@@ -163,6 +172,18 @@ struct ThreadScreen: View {
                     Button {self.reply=nil} label:{Image(systemName:"xmark.circle")}
                 }.padding(10).background(.regularMaterial,in:Capsule()).padding(.horizontal)
             }
+            if !recording.problem.isEmpty {Text(recording.problem).foregroundColor(.red).padding().background(.regularMaterial)}
+            if recording.capturing || recording.clip != nil {
+                HStack {
+                    Button(role:.destructive) { recording.discard() } label:{Image(systemName:"trash")}
+                    Spacer()
+                    if recording.capturing {
+                        Button("Остановить запись") {recording.finish()}.foregroundColor(.red)
+                    } else if let clip=recording.clip {
+                        VoicePlayer {clip}
+                    }
+                }.disabled(sending).padding(10).background(.regularMaterial,in:Capsule()).padding(.horizontal)
+            }
             if !feedback.isEmpty { Text(feedback).font(.caption).foregroundColor(.red) }
             if editing != nil {
                 Button("Отменить редактирование") { draft = ""; editing = nil }
@@ -171,7 +192,7 @@ struct ThreadScreen: View {
                 Button("Убрать фотографию") { selection = nil; attachment = nil }
             }
             HStack {
-                if editing == nil {
+                if editing == nil && recording.clip==nil && !recording.capturing && !recording.pending {
                     PhotosPicker(selection: $selection, matching: .images) {
                         Image(systemName: "paperclip").font(.title2).foregroundStyle(.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }
@@ -186,9 +207,18 @@ struct ThreadScreen: View {
                     }
                     .padding(.horizontal,14).padding(.vertical,8)
                     .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
-                Button { submit() } label: {
-                    Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill").font(.title)
-                }.font(.title2).disabled(attachment == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    Button {
+                        if recording.capturing {recording.finish()} else {recording.start()}
+                    } label:{
+                        Image(systemName:recording.capturing ? "stop.fill":"mic").font(.title2)
+                            .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
+                    }.disabled(recording.pending)
+                } else {
+                    Button {submit()} label:{
+                        Image(systemName:editing==nil ? "arrow.up.circle.fill":"checkmark.circle.fill").font(.title)
+                    }.disabled(recording.capturing || recording.pending || (recording.clip==nil && attachment==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                }
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
         .background(ChatWallpaper().ignoresSafeArea())
@@ -208,7 +238,23 @@ struct ThreadScreen: View {
             else { feedback = "Фотография слишком большая." }
         }.navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !address.hasPrefix("@") && address != user {
+                Button {callPrompt=true} label:{Image(systemName:"phone")}
+            }
             if address.hasPrefix("+") { Button("Профиль", action: showProfile) }
+        }
+        .onDisappear {recording.discard()}
+        .confirmationDialog("Отправить в этот чат ссылку на голосовую встречу в Jitsi Meet?",isPresented:$callPrompt,titleVisibility:.visible) {
+            Button("Отправить и открыть Jitsi Meet") {
+                Task { @MainActor in
+                    let link=Calls.base+UUID().uuidString
+                    do {
+                        try await post("messages",["number":address,"body":link])
+                        if let url=URL(string:link){openURL(url)}
+                        await load()
+                    } catch {feedback=error.localizedDescription}
+                }
+            }
         }
         .task(id: automatic) {
             await load()

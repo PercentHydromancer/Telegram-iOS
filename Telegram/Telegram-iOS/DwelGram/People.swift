@@ -169,3 +169,25 @@ struct People:View {
         }
     }
 }
+
+@available(iOS 16.0,*)
+struct GiftSend:View {
+    let gift:String
+    let serial:Int?
+    let send:([String:String])->Void
+    @State private var address=""
+    @State private var shown=false
+    var body:some View {
+        Button("Передать подарок") {shown=true}
+            .buttonStyle(.borderless)
+            .alert("Передать «"+gift+"»?",isPresented:$shown) {
+                TextField("Номер DwelGram",text:$address)
+                Button("Передать",role:.destructive) {
+                    var fields=["number":address,"gift":gift]
+                    if let serial {fields["serial"]=String(serial)}
+                    send(fields)
+                }.disabled(address.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil)
+                Button("Отмена",role:.cancel){}
+            } message: {Text("Подарок перейдёт получателю. Отменить передачу нельзя.")}
+    }
+}

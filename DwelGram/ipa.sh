@@ -38,7 +38,7 @@ with open(sys.argv[1]+'/Info.plist','wb') as f:
         CFBundleIdentifier="org.dwelgram.mobile",CFBundleExecutable="DwelGram",
         CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
         CFBundleIcons=dict(CFBundlePrimaryIcon=dict(CFBundleIconFiles=["BlueIcon"])),CFBundleShortVersionString="0.5.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
-        LSRequiresIPhoneOS=True,MinimumOSVersion="16.0",UIDeviceFamily=[1],
+        NSMicrophoneUsageDescription="Для записи голосовых сообщений в DwelGram.",LSRequiresIPhoneOS=True,MinimumOSVersion="16.0",UIDeviceFamily=[1],
         CFBundleSupportedPlatforms=["iPhoneOS"],UILaunchScreen={}),f)
 PY
 plutil -lint "$app/Info.plist"

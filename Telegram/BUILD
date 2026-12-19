@@ -2228,6 +2228,8 @@ plist_fragment(
     name = "DwelGramInfo",
     extension = "plist",
     template = """
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Для записи голосовых сообщений в DwelGram.</string>
     <key>CFBundleDisplayName</key>
     <string>DwelGram</string>
     <key>CFBundleName</key>

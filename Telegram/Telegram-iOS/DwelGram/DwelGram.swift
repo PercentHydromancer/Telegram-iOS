@@ -22,7 +22,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
                     ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!"].enumerated().map { index, text in
                         Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
-                },photoData:{ _ in Data() },post:{ _,_ in },showProfile:{})
+                },photoData:{ _ in Data() },voiceData:{ _ in Data() },post:{ _,_ in },showProfile:{})
             })
         }
         #endif
@@ -130,6 +130,7 @@ struct ProfileCard: View {
                                     Text(gift.name).font(.title.bold())
                                     Text("В коллекции: "+String(gift.count))
                                     if profile.stars != nil {
+                                        GiftSend(gift:gift.name,serial:nil) { perform("gifts/send",$0) }.disabled(working)
                                         Button("Улучшить бесплатно") { perform("gifts/upgrade",["gift":gift.name]) }.disabled(working)
                                         Text("Один обычный подарок станет коллекционным. Отменить улучшение нельзя.").font(.footnote).multilineTextAlignment(.center)
                                         Text(status)
@@ -149,6 +150,9 @@ struct ProfileCard: View {
                                 VStack(alignment:.leading) {
                                     Text(edition.name+" №"+String(edition.serial)).font(.headline)
                                     Text(edition.variant).foregroundColor(edition.color)
+                                    if profile.stars != nil {
+                                        GiftSend(gift:edition.name,serial:edition.serial) { perform("gifts/send",$0) }.disabled(working)
+                                    }
                                 }
                             }
                         }
@@ -210,6 +214,7 @@ struct Letter: Identifiable, Decodable {
     let id, sent: Int
     let photo: Int?
     let sender, recipient, body: String
+    var voice:Int? = nil
     var quoted:Int? = nil
     var excerpt:String? = nil
     var author:String? = nil
@@ -328,6 +333,8 @@ struct Messenger: View {
             return try JSONDecoder().decode([Letter].self, from: data)
         }, photoData: { id in
             try await request("photos/" + String(id))
+        }, voiceData: { id in
+            try await request("voices/"+String(id))
         }, post: { path, fields in
             _ = try await request(path, fields)
         }, showProfile: { openProfile(address) })
@@ -590,10 +597,10 @@ struct Messenger: View {
                         tab = 0; composing = true
                         return "Создано " + peer
                     }
-                    if path=="gifts/upgrade" {
+                    if path=="gifts/upgrade" || path=="gifts/send" {
                         try await readMe()
                         profile=nil
-                        return "Подарок улучшен"
+                        return path=="gifts/send" ? "Подарок отправлен" : "Подарок улучшен"
                     }
                     openProfile()
                     return "Начислено"
