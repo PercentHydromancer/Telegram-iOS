@@ -10,6 +10,7 @@ extension Letter {
 
 @available(iOS 16.0, *)
 struct DialogLine: View {
+    @AppStorage("dwelPreview") private var preview = true
     let item: Letter
     let user: String
     var body: some View {
@@ -23,7 +24,7 @@ struct DialogLine: View {
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.caption).foregroundColor(.secondary)
                 }
-                Text((item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary)
+                if preview { Text((item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
         }
         .padding(.vertical, 4)
@@ -32,6 +33,8 @@ struct DialogLine: View {
 
 @available(iOS 16.0, *)
 struct ThreadScreen: View {
+    @AppStorage("dwelRadius") private var radius = 16.0
+    @AppStorage("dwelBubble") private var bubble = 0
     let user: String
     let address: String
     let fetch: (Int?) async throws -> [Letter]
@@ -107,8 +110,8 @@ struct ThreadScreen: View {
                 .font(.caption2).foregroundColor(.secondary)
         }
         .padding(11)
-        .background(mine ? Color.green.opacity(0.22) : Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 16))
+        .background(mine ? ChatPreferences.tint(bubble) : Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: radius))
         .contextMenu {
             Button("Скопировать") { UIPasteboard.general.string = item.body }
             if mine {
@@ -185,6 +188,8 @@ struct ThreadScreen: View {
 }
 
 private struct ThreadPhoto: View {
+    @AppStorage("dwelPhotos") private var automatic = true
+    @State private var requested = false
     let load: () async throws -> Data
     @State private var picture: UIImage?
     @State private var failed = false
@@ -194,13 +199,15 @@ private struct ThreadPhoto: View {
             if let picture {
                 Image(uiImage: picture).resizable().scaledToFit()
                     .frame(maxWidth: 250,maxHeight: 300).clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if !automatic && !requested {
+                Button("Загрузить фото") { requested = true }
             } else if failed {
                 Text("Фото недоступно")
             } else {
                 ProgressView()
             }
-        }.task {
-            if picture == nil {
+        }.task(id: automatic || requested) {
+            if picture == nil && (automatic || requested) {
                 if let data = try? await load() { picture = UIImage(data: data) }
                 failed = picture == nil
             }

@@ -100,7 +100,15 @@ struct ProfileCard: View {
                 if let gifts = profile.gifts, !gifts.isEmpty {
                     Section("Обычные подарки") {
                         ForEach(gifts, id: \.name) { gift in
-                            LabeledContent(gift.name, value: String(gift.count))
+                            NavigationLink {
+                                VStack(spacing: 20) {
+                                    DwelMotion(name: "GiftUnpack").frame(width: 180,height: 180)
+                                    Text(gift.name).font(.title.bold())
+                                    Text("В коллекции: "+String(gift.count))
+                                }.navigationTitle("Обычный подарок")
+                            } label: {
+                                Label(gift.name + " × " + String(gift.count), systemImage: "gift.fill")
+                            }
                         }
                     }
                 }
@@ -335,6 +343,7 @@ struct Messenger: View {
                                 Text("Размер текста").font(.system(size: fontSize))
                                 Slider(value: $fontSize, in: 14...28, step: 1)
                                 Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
+                                ChatPreferences()
                                 NavigationLink("Анимации") { MotionGallery() }
                             }.navigationTitle("Настройки")
                         }

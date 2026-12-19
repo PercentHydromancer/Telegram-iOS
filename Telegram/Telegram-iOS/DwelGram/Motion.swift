@@ -3,6 +3,7 @@ import Lottie
 import SwiftUI
 
 struct DwelMotion: UIViewRepresentable {
+    @AppStorage("dwelMotion") private var motion = true
     let name: String
     func makeUIView(context: Context) -> AnimationView {
         let view = AnimationView()
@@ -16,7 +17,7 @@ struct DwelMotion: UIViewRepresentable {
            let data = try? Data(contentsOf: url),
            let animation = try? JSONDecoder().decode(Lottie.Animation.self, from: data) {
             view.animation = animation
-            view.play()
+            if motion { view.play() } else { view.currentProgress = 0.5 }
         } else {
             let label = UILabel()
             label.text = name
@@ -30,7 +31,14 @@ struct DwelMotion: UIViewRepresentable {
         let side = proposal.height ?? proposal.width ?? 100
         return CGSize(width: proposal.width ?? side, height: side)
     }
-    func updateUIView(_ uiView: AnimationView, context: Context) {}
+    func updateUIView(_ uiView: AnimationView, context: Context) {
+        if motion {
+            if !uiView.isAnimationPlaying { uiView.play() }
+        } else {
+            uiView.pause()
+            uiView.currentProgress = 0.5
+        }
+    }
     static func dismantleUIView(_ uiView: AnimationView, coordinator: ()) { uiView.stop() }
 }
 
