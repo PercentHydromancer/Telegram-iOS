@@ -26,7 +26,7 @@ with open(sys.argv[1]+'/Info.plist','wb') as f:
     plistlib.dump(dict(CFBundleName="DwelGram",CFBundleDisplayName="DwelGram",
         CFBundleIdentifier="org.dwelgram.mobile",CFBundleExecutable="DwelGram",
         CFBundlePackageType="APPL",CFBundleInfoDictionaryVersion="6.0",
-        CFBundleIcons=dict(CFBundlePrimaryIcon=dict(CFBundleIconFiles=["BlueIcon"])),CFBundleShortVersionString="0.3.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
+        CFBundleIcons=dict(CFBundlePrimaryIcon=dict(CFBundleIconFiles=["BlueIcon"])),CFBundleShortVersionString="0.4.0",CFBundleVersion=os.getenv("GITHUB_RUN_NUMBER","1"),
         LSRequiresIPhoneOS=True,MinimumOSVersion="16.0",UIDeviceFamily=[1],
         CFBundleSupportedPlatforms=["iPhoneOS"],UILaunchScreen={}),f)
 PY

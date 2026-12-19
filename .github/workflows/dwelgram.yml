@@ -2,6 +2,12 @@ name: DwelGram integration
 on:
   push:
     branches: [dwelgram]
+    paths:
+      - "Telegram/BUILD"
+      - "DwelGram/full-build.sh"
+      - ".github/workflows/dwelgram.yml"
+      - "submodules/**"
+      - "third-party/**"
   workflow_dispatch:
 permissions:
   contents: read

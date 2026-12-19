@@ -162,15 +162,19 @@ struct Messenger: View {
     @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
     @State private var stats: DwelStats?
-    @AppStorage("dwelServer") private var server = ""
+    private let server = "https://dwelgram-mobile-api.onrender.com"
     @State private var number = ""
-    @State private var ticket = ""
+    @State private var registering = true
+    @State private var prefix = "+7"
+    @State private var password = ""
+    @State private var confirmPassword = ""
+    @State private var issued = false
     @State private var restored = false
     @State private var token = ""
     @State private var peer = ""
     @State private var search = ""
     @State private var letters: [Letter] = []
-    @State private var requested = false
+
     @State private var busy = false
     @State private var error = ""
 
@@ -192,6 +196,7 @@ struct Messenger: View {
             if let before { url.append(queryItems: [URLQueryItem(name:"before",value:String(before))]) }
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        req.timeoutInterval = 110
         if let fields {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(fields)
@@ -206,9 +211,9 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
-            let reasons = [403:"Нет прав.", 409:"Имя занято.", 401:"Подтверди вход в боте. Запрос действует пять минут.", 404:"Номер не найден.",
+            let reasons = [403:"Нет прав.", 409:"Имя занято.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
-                           503:"Не удалось отправить запрос через бота."]
+                           503:"Повтори попытку немного позже."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
                 NSLocalizedDescriptionKey: reasons[status] ?? "Сервер недоступен."
             ])
@@ -234,7 +239,7 @@ struct Messenger: View {
         profile = nil
         stats = nil
         token = ""; letters = []; search = ""; peer = ""; number = ""
-        requested = false; ticket = ""; error = ""
+        password = ""; confirmPassword = ""; issued = false; registering = false; error = ""
     }
 
     func run(_ action: @escaping @MainActor () async throws -> Void) {
@@ -271,47 +276,71 @@ struct Messenger: View {
             || $0.body.localizedCaseInsensitiveContains(search) }
     }
 
+    private var signInForm: some View {
+        Group {
+            Section {
+                DwelMotion(name: "IntroPhone").frame(height: 124)
+                Picker("Аккаунт", selection: $registering) {
+                    Text("Регистрация").tag(true)
+                    Text("Войти").tag(false)
+                }.pickerStyle(.segmented)
+                .onChange(of: registering) { _ in
+                    password = ""
+                    confirmPassword = ""
+                    error = ""
+                }
+                if registering {
+                    Text("Выбери начало номера. Остальные цифры DwelGram создаст автоматически.")
+                    Picker("Префикс", selection: $prefix) {
+                        ForEach(["+7", "+380", "+888"], id: \.self) { Text($0) }
+                    }.pickerStyle(.segmented)
+                } else {
+                    TextField("Номер DwelGram", text: $number)
+                        .keyboardType(.phonePad).textContentType(.username)
+                }
+                SecureField("Пароль от 12 символов", text: $password)
+                    .textContentType(registering ? .newPassword : .password)
+                if registering {
+                    SecureField("Повтори пароль", text: $confirmPassword).textContentType(.newPassword)
+                }
+                Button(registering ? "Получить номер" : "Войти") {
+                    run {
+                        let fields = registering ? ["prefix":prefix,"password":password] :
+                            ["number":number,"password":password]
+                        let data = try await request(registering ? "register" : "signin", fields)
+                        let result = try JSONDecoder().decode([String:String].self, from: data)
+                        guard let account = result["number"], let session = result["token"] else {
+                            throw URLError(.cannotParseResponse)
+                        }
+                        number = account
+                        token = session
+                        password = ""
+                        confirmPassword = ""
+                        issued = registering
+                        if !DeviceSession(server: server, number: number, token: token).save() {
+                            error = "Не удалось сохранить вход на устройстве."
+                        }
+                        try await refresh()
+                    }
+                }
+                .disabled(password.count < 12 || password.count > 128 ||
+                          (registering ? confirmPassword != password : number.isEmpty))
+            } footer: {
+                Text("Тестовый сервер. Данные могут исчезнуть при перезапуске. Используй отдельный пароль. Не отправляй личные данные.")
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if token.isEmpty {
-                    DwelMotion(name: "IntroPhone").frame(height: 130)
-                    NavigationLink("Анимации") { MotionGallery() }
-                    Section("Сервер DwelGram") {
-                        TextField("https://…", text: $server)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .onChange(of: server) { _ in requested = false; ticket = "" }
-                        Text("Используй только доверенный сервер.").font(.caption)
-                    }
-                    Section("Вход в DwelGram") {
-                        Text("Отправь /start боту и скопируй номер из раздела «Номера».")
-                        TextField("+788394939", text: $number)
-                            .autocorrectionDisabled().textInputAutocapitalization(.characters)
-                            .onChange(of: number) { _ in requested = false; ticket = "" }
-                        Button(requested ? "Повторить запрос" : "Подтвердить через бота") {
-                            run {
-                                let data = try await request("approve", ["number":number])
-                                ticket = try JSONDecoder().decode([String:String].self, from: data)["ticket"] ?? ""
-                                requested = true
-                            }
-                        }.disabled(number.isEmpty)
-                        if requested {
-                            Text("В боте нажми «Подтвердить вход», затем вернись сюда.")
-                            Button("Войти") {
-                                run {
-                                    let data = try await request("login", ["number":number,"ticket":ticket])
-                                    token = try JSONDecoder().decode([String:String].self, from: data)["token"] ?? ""
-                                    ticket = ""
-                                    if !DeviceSession(server: server, number: number, token: token).save() {
-                                        error = "Не удалось сохранить вход на устройстве."
-                                    }
-                                    try await refresh()
-                                }
-                            }
-                        }
-                    }
+                    signInForm
                 } else {
                     Section(number) {
+                        Button { UIPasteboard.general.string = number } label: {
+                            Label("Скопировать мой номер", systemImage: "doc.on.doc")
+                        }
                         Button { openProfile() } label: {
                             Label("Мой профиль", systemImage: "person.crop.circle")
                         }
@@ -374,6 +403,10 @@ struct Messenger: View {
                 }
             }
             .navigationTitle("DwelGram")
+            .alert("Твой номер DwelGram", isPresented: $issued) {
+                Button("Скопировать") { UIPasteboard.general.string = number }
+                Button("Готово", role: .cancel) {}
+            } message: { Text(number + "\nСохрани номер для следующего входа.") }
             .sheet(item: $profile) { selected in
                 ProfileCard(profile: selected, stats: stats) { path, values in
                     let response = try await request(path, values)
