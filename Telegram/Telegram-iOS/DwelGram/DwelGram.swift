@@ -27,6 +27,8 @@ struct PlainGift: Decodable {
 
 struct DwelProfile: Identifiable, Decodable {
     let number: String
+    let name: String?
+    let avatar: String?
     let title: String?
     let canAdmin: Bool
     let stars: Int?
@@ -73,10 +75,15 @@ struct ProfileCard: View {
                     VStack(spacing: 12) {
                         let index = profile.number.utf8.reduce(0) { $0 + Int($1) } % avatarPlaceholderGradientColors.count
                         let colors = avatarPlaceholderGradientColors[index].map { Color(uiColor: $0) }
+                        if let raw = profile.avatar, let bytes = Data(base64Encoded: raw), let image = UIImage(data: bytes) {
+                            Image(uiImage:image).resizable().frame(width:96,height:96).clipShape(Circle())
+                        } else {
                         Circle()
                             .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
                             .frame(width: 96, height: 96)
                             .overlay(Text(String(profile.number.suffix(2))).font(.largeTitle.bold()).foregroundColor(.white))
+                        }
+                        if let name = profile.name, !name.isEmpty { Text(name).font(.title2.bold()) }
                         Text(profile.number).font(.headline).textSelection(.enabled)
                         if let title = profile.title {
                             Label(title, systemImage: "checkmark.seal.fill")
@@ -211,7 +218,7 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
-            let reasons = [403:"Нет прав.", 409:"Имя занято.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
+            let reasons = [403:"Нет прав.", 409:"Номер или имя уже заняты.", 401:"Проверь номер и пароль или войди заново.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Повтори попытку немного позже."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
@@ -278,9 +285,13 @@ struct Messenger: View {
 
     private var signInForm: some View {
         AuthorizationFlow(registering: $registering, prefix: $prefix, number: $number,
-                          password: $password, confirmation: $confirmPassword, error: $error) {
+                          password: $password, confirmation: $confirmPassword, error: $error, lookup: { value in
+            let data = try await request("lookup",["number":value])
+            guard let exists = try JSONDecoder().decode([String:Bool].self,from:data)["exists"] else { throw URLError(.cannotParseResponse) }
+            return exists
+        }) { name, avatar in
                     run {
-                        let fields = registering ? ["prefix":prefix,"password":password] :
+                        let fields = registering ? ["prefix":prefix,"password":password,"number":number,"name":name,"avatar":avatar] :
                             ["number":number,"password":password]
                         let data = try await request(registering ? "register" : "signin", fields)
                         let result = try JSONDecoder().decode([String:String].self, from: data)
@@ -291,7 +302,7 @@ struct Messenger: View {
                         token = session
                         password = ""
                         confirmPassword = ""
-                        issued = registering
+                        issued = false
                         if !DeviceSession(server: server, number: number, token: token).save() {
                             error = "Не удалось сохранить вход на устройстве."
                         }

@@ -216,6 +216,9 @@ def profile(authorization: str = Header(""), number: str | None = None):
         gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
         result = {"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
                 "canAdmin": admin and target == user}
+        info = db.execute("SELECT name,avatar FROM identities WHERE account=?", (target,)).fetchone()
+        if info:
+            result.update(name=info[0],avatar=info[1])
         result["gifts"] = [dict(name=g,count=c) for g,c in db.execute(
             "SELECT gift,count(*) FROM awards WHERE account=? AND gift IS NOT NULL GROUP BY gift",(target,))]
         if target == user:
@@ -300,6 +303,9 @@ derivations = BoundedSemaphore(2)
 
 
 class Signup(BaseModel):
+    number: str | None = Field(default=None,pattern=r"^\+(7|380|888)[0-9]{8}$")
+    name: str = Field(default="",max_length=64)
+    avatar: str = Field(default="",max_length=400000)
     prefix: Literal["+7","+380","+888"]
     password: str = Field(min_length=12,max_length=128)
 
@@ -340,17 +346,36 @@ def health():
     return {"service":"DwelGram","temporary":os.getenv("DWEL_TEMPORARY")=="1"}
 
 
+@app.post("/lookup")
+def lookup(data: Number, request: Request):
+    limit_auth(request,"lookup",20)
+    with closing(bot.connect()) as db:
+        return {"exists": bool(db.execute("SELECT 1 FROM accounts WHERE id=?", (data.number,)).fetchone())}
+
+
 @app.post("/register")
 def register(data: Signup, request: Request):
     limit_auth(request,"register",5)
+    if data.number and (not data.number.startswith(data.prefix) or not data.name.strip()):
+        raise HTTPException(422)
+    if data.avatar:
+        try:
+            image = base64.b64decode(data.avatar,validate=True)
+        except ValueError:
+            raise HTTPException(422)
+        if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
+            raise HTTPException(422)
     salt = secrets.token_bytes(16)
     verifier = password_hash(data.password,salt)
     with closing(bot.connect()) as db, db:
         for _ in range(10):
-            number = data.prefix + str(10000000 + secrets.randbelow(90000000))
+            number = data.number or data.prefix + str(10000000 + secrets.randbelow(90000000))
             if db.execute("INSERT OR IGNORE INTO accounts VALUES(?,NULL,?)",(number,data.prefix)).rowcount:
                 db.execute("INSERT INTO credentials VALUES(?,?,?)",(number,salt,verifier))
+                db.execute("INSERT INTO identities VALUES(?,?,?)",(number,data.name.strip(),data.avatar))
                 return native_session(db,number)
+            if data.number:
+                raise HTTPException(409)
         raise HTTPException(503)
 
 

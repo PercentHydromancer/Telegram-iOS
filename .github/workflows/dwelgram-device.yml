@@ -18,3 +18,8 @@ jobs:
           persist-credentials: false
       - run: bash DwelGram/ipa.sh
       - run: unzip -tq DwelGram-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DwelGram-unsigned
+          path: DwelGram-unsigned.ipa
+          if-no-files-found: error

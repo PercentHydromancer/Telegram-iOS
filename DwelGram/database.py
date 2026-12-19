@@ -10,7 +10,8 @@ init_lock = threading.Lock()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, owner BIGINT, prefix TEXT, UNIQUE(owner,prefix));
-CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY REFERENCES accounts(id), salt BYTEA, verifier BYTEA);
+CREATE TABLE IF NOT EXISTS identities(account TEXT PRIMARY KEY REFERENCES accounts(id), name TEXT, avatar TEXT);
+    CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY REFERENCES accounts(id), salt BYTEA, verifier BYTEA);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, account TEXT, expires BIGINT);
 CREATE TABLE IF NOT EXISTS approvals(ticket TEXT PRIMARY KEY, account TEXT, expires BIGINT, approved INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS collectibles(serial BIGSERIAL PRIMARY KEY, account TEXT UNIQUE, animation TEXT);

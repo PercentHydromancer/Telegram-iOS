@@ -18,6 +18,7 @@ def connect():
     db.executescript("""
     CREATE TABLE IF NOT EXISTS accounts(
       id TEXT PRIMARY KEY, owner INTEGER, prefix TEXT, UNIQUE(owner,prefix));
+    CREATE TABLE IF NOT EXISTS identities(account TEXT PRIMARY KEY REFERENCES accounts(id), name TEXT, avatar TEXT);
     CREATE TABLE IF NOT EXISTS credentials(account TEXT PRIMARY KEY, salt BLOB, verifier BLOB);
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, account TEXT, expires INTEGER);

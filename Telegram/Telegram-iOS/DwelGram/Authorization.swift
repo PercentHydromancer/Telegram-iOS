@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 #if !DWEL_IPA
@@ -38,7 +39,12 @@ struct AuthorizationFlow: View {
     @Binding var password: String
     @Binding var confirmation: String
     @Binding var error: String
-    let submit: () -> Void
+    let lookup: (String) async throws -> Bool
+    let submit: (String,String) -> Void
+    @State private var checking = false
+    @State private var name = ""
+    @State private var photo: PhotosPickerItem?
+    @State private var avatar: Data?
     @State private var page = ProcessInfo.processInfo.arguments.contains("-DwelPhonePreview") ? 1 : 0
     @State private var digits = ""
     @State private var choosing = false
@@ -47,7 +53,7 @@ struct AuthorizationFlow: View {
         switch code {
         case "+888": return "Анонимный номер"
         case "+380": return "🇺🇦  Украина"
-        default: return "🇷🇺 🇰🇿  Россия и Казахстан"
+        default: return "🇷🇺  Россия"
         }
     }
 
@@ -76,10 +82,6 @@ struct AuthorizationFlow: View {
             HStack(spacing: 15) {
                 Text(prefix).frame(width: 56)
                 Divider().frame(height: 28)
-                if registering {
-                    Text("Выдаётся автоматически").foregroundColor(.secondary).font(.body)
-                    Spacer()
-                } else {
                     TextField("Номер", text: $digits)
                         .keyboardType(.numberPad)
                         .onChange(of: digits) { raw in
@@ -90,7 +92,10 @@ struct AuthorizationFlow: View {
                             }
                             digits = String(value.prefix(8))
                         }
-                }
+                Button {
+                    digits = String(Int.random(in: 10000000...99999999))
+                } label: { Image(systemName: "dice") }
+                .accessibilityLabel("Подобрать случайный номер")
             }.padding(.horizontal, 12).frame(height: 56)
         }
         .font(.system(size: 20))
@@ -125,17 +130,36 @@ struct AuthorizationFlow: View {
                     VStack(spacing: 18) {
                         DwelMotion(name: page == 1 ? "IntroPhone" : "IntroPassword")
                             .id(page).frame(width: 100, height: 100).clipped()
-                        Text(page == 1 ? (registering ? "Новый номер" : "Ваш номер") : (registering ? "Создайте пароль" : "Введите пароль"))
-                            .font(.system(size: 28, weight: .bold)).multilineTextAlignment(.center)
-                        Text(page == 1 ? (registering ? "Выберите префикс. DwelGram сам выдаст оставшиеся цифры." : "Выберите префикс и введите свой номер DwelGram.") : (registering ? "Используйте отдельный пароль от 12 до 128 символов." : "Пароль DwelGram для " + number))
-                            .font(.system(size: 17)).multilineTextAlignment(.center).frame(maxWidth: 274)
+                        Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Введите пароль"))
+                            .font(.system(size: 28, weight: .bold))
+                        Text(page == 1 ? "Введите номер DwelGram или нажмите на кубик для случайного номера." : (registering ? "Укажите имя и придумайте пароль от 12 до 128 символов." : "Пароль DwelGram для " + number))
+                            .multilineTextAlignment(.center).frame(maxWidth: 290)
                         if page == 1 {
                             phone.padding(.top, 12)
-                            Button(registering ? "У меня уже есть номер" : "Получить новый номер") {
-                                registering.toggle()
-                                error = ""
-                            }
                         } else {
+                            if registering {
+                                PhotosPicker(selection: $photo, matching: .images) {
+                                    if let avatar, let image = UIImage(data: avatar) {
+                                        Image(uiImage: image).resizable().scaledToFill().frame(width: 84,height: 84).clipShape(Circle())
+                                    } else {
+                                        Label("Добавить фото", systemImage: "camera.fill")
+                                    }
+                                }.task(id: photo) {
+                                    guard let photo else { return }
+                                    guard let bytes = try? await photo.loadTransferable(type: Data.self),
+                                          let image = UIImage(data: bytes), !Task.isCancelled else { return }
+                                    let format = UIGraphicsImageRendererFormat()
+                                    format.scale = 1
+                                    let size = CGSize(width: 320,height: 320)
+                                    let scale = 320 / min(image.size.width,image.size.height)
+                                    let w = image.size.width * scale
+                                    let h = image.size.height * scale
+                                    avatar = UIGraphicsImageRenderer(size: size,format: format).image { _ in
+                                        image.draw(in: CGRect(x:(320-w)/2,y:(320-h)/2,width:w,height:h))
+                                    }.jpegData(compressionQuality: 0.8)
+                                }
+                                TextField("Имя",text: $name).textFieldStyle(.roundedBorder)
+                            }
                             credentials
                             Text("Тестовый сервер. При перезапуске данные могут исчезнуть.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         }
@@ -143,18 +167,26 @@ struct AuthorizationFlow: View {
                 }.scrollDismissesKeyboard(.interactively)
                 Button {
                     if page == 1 {
-                        number = registering ? "" : prefix + digits
-                        go(2)
-                    } else { submit() }
+                        number = prefix + digits
+                        checking = true
+                        Task { @MainActor in
+                            defer { checking = false }
+                            do {
+                                let exists = try await lookup(number)
+                                registering = !exists
+                                go(2)
+                            } catch { self.error = error.localizedDescription }
+                        }
+                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "") }
                 } label: {
-                    Text(page == 1 ? "Продолжить" : (registering ? "Получить номер" : "Войти"))
+                    Text(page == 1 ? "Продолжить" : (registering ? "Зарегистрироваться" : "Войти"))
                         .font(.headline).frame(maxWidth: 382).frame(height: 50)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .disabled(page == 1 ? (!registering && digits.count != 8) :
-                    (password.count < 12 || password.count > 128 || (registering && password != confirmation)))
+                .disabled(page == 1 ? digits.count != 8 :
+                    (password.count < 12 || password.count > 128 || (registering && (password != confirmation || name.count > 64 || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))))
                 .padding(.horizontal,24).padding(.bottom,14)
-            }
+            }.disabled(checking).overlay { if checking { ProgressView() } }
         }
     }
 }
