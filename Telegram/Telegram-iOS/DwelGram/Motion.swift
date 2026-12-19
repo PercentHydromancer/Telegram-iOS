@@ -19,6 +19,12 @@ struct DwelMotion: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.contentMode = .scaleAspectFit
         view.loopMode = .loop
+        // The original action glyphs use white fills on a colored surface.
+        if ["PremiumStar","anim_flame_1","GiftUnpack","GiftUpgraded"].contains(name) {
+            view.backgroundColor = name=="anim_flame_1" ? .systemOrange : .systemIndigo
+            view.layer.cornerRadius=9
+            view.clipsToBounds=true
+        }
         if let cached=motionCache.object(forKey:name as NSString) {
             view.animation=cached
         } else if let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"Animations"),

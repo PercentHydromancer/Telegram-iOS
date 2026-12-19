@@ -88,7 +88,7 @@ struct PrivacyOptions:View {
                     do {
                         let p=try JSONDecoder().decode(DwelProfile.self,from:try await api("profile",nil))
                         var data=choices
-                        data["name"]=p.display.isEmpty ? p.number : p.name
+                        data["name"]=p.name ?? p.number
                         data["surname"]=p.surname
                         data["avatar"]=p.avatar
                         data["handle"]=p.handle

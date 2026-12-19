@@ -61,7 +61,7 @@ struct ProfileEditor:View {
                         VStack(spacing:10) {
                             Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:120,identity:person.number)
                             Text("Изменить фотографию")
-                        }.frame(maxWidth:.infinity)
+                        }.frame(maxWidth:.infinity).padding(.top,56)
                     }
                 }.listRowBackground(Color.clear)
                 Section {
@@ -91,7 +91,7 @@ struct ProfileEditor:View {
                     } label:{HStack {MenuTitle("Канал","Channel").layoutPriority(1);Spacer();Text(fields["channel"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
                     NavigationLink {
                         Form {TextField("@бот",text:bind("automation")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Автоматизация чатов")
-                    } label:{HStack {MenuTitle("Автоматизация чатов","Chatbot").layoutPriority(1);Spacer();Text(fields["automation"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
+                    } label:{HStack {MenuTitle("Автоматизация чатов","Chatbot").lineLimit(1);Spacer();Text(fields["automation"] ?? "").lineLimit(1).frame(maxWidth:120,alignment:.trailing).foregroundStyle(.secondary)}}
                 } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Section {

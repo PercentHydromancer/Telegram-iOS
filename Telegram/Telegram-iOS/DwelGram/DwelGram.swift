@@ -495,14 +495,15 @@ struct Messenger: View {
             }
         }.environment(\.defaultMinListRowHeight,52)
         .ignoresSafeArea(.container,edges:.top)
-        .toolbarBackground(.hidden,for:.navigationBar)
+        .toolbarBackground(.regularMaterial,for:.navigationBar)
+        .toolbarBackground(.automatic,for:.navigationBar)
         .sheet(isPresented:$showQR){ProfileQR(number:number)}
         .onChange(of:settingsSearch){searchingNow in if searchingNow {withAnimation{reader.scrollTo("search",anchor:.center)}}}
         .task {
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-DwelSampleoptions") {
                 try? await Task.sleep(nanoseconds:500_000_000)
-                reader.scrollTo("favorites",anchor:.top)
+                reader.scrollTo("favorites",anchor:UnitPoint(x:0.5,y:0.15))
             }
             #endif
         }

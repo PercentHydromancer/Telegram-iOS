@@ -15,6 +15,7 @@ struct Market:View {
     @State private var issue=""
     @State private var busy=false
     @State private var search=""
+    private let icons=["❤️","🌹","🧸","💐","💍","💎","🏆","🚀","🎂","🎁","🍾","⭐"]
     let catalog=["Сердце","Роза","Мишка","Букет","Кольцо","Бриллиант","Кубок","Ракета","Торт","Подарок","Шампанское","Звезда"]
     func refresh() async {
         do {
@@ -58,7 +59,17 @@ struct Market:View {
         Section("Коллекции DwelGram") {
             ForEach(catalog.filter{search.isEmpty || $0.localizedCaseInsensitiveContains(search)},id:\.self) { name in
                 let count=rows.filter{$0.name==name}.count
-                LabeledContent(name,value:String(count))
+                HStack(spacing:12) {
+                    if let i=catalog.firstIndex(of:name) {
+                        let glyph=icons[i]
+                        if let animation=DwelEmoji.animated[glyph] {
+                            DwelMotion(name:animation).frame(width:34,height:34)
+                        } else {Text(glyph).font(.title2).frame(width:34,height:34)}
+                    }
+                    Text(name)
+                    Spacer()
+                    Text(String(count)).foregroundStyle(.secondary)
+                }.contentShape(Rectangle()).onTapGesture{search=search==name ? "" : name}
             }
         }
     }

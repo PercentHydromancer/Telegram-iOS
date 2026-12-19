@@ -157,7 +157,7 @@ struct StatusPicker:View {
     }
     var body:some View {
         ScrollView {
-            DwelMotion(name:"PremiumStar").frame(width:110,height:110)
+            bundledArt("DGOriginalStarMedium").resizable().scaledToFit().frame(width:84,height:84).padding(.vertical,12)
             Text("Эмодзи-статус").font(.title2.bold())
             Text("Выберите анимацию рядом с именем").foregroundStyle(.secondary)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:56))]) {
@@ -169,7 +169,7 @@ struct StatusPicker:View {
             }.padding()
             Button("Убрать статус",role:.destructive){set("")}
             Text(issue).foregroundColor(.red)
-        }.disabled(busy).navigationTitle("DwelGram Premium")
+        }.disabled(busy).navigationTitle("DwelGram Premium").navigationBarTitleDisplayMode(.inline)
     }
 }
 
