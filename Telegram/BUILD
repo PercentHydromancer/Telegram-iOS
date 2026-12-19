@@ -2221,7 +2221,7 @@ swift_library(
     name = "DwelGramUI",
     srcs = glob(["Telegram-iOS/DwelGram/*.swift"]),
     alwayslink = True,
-    deps = ["//submodules/AvatarPlaceholderColors:AvatarPlaceholderColors", "//submodules/lottie-ios:Lottie"],
+    deps = ["//submodules/AvatarPlaceholderColors:AvatarPlaceholderColors", "//submodules/lottie-ios:Lottie", "//submodules/RMIntro:RMIntro"],
 )
 
 plist_fragment(

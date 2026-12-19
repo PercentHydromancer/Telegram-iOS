@@ -15,9 +15,14 @@
 #include "objects.h"
 #include "texture_helper.h"
 
+#ifndef DWEL_STANDALONE
 #import <SSignalKit/SSignalKit.h>
 
 #import <LegacyComponents/LegacyComponents.h>
+#else
+#define TGModernButton UIButton
+@class SMetaDisposable, SVariable;
+#endif
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -226,13 +231,16 @@ typedef enum {
         }];
         
         _alternativeLanguageButton = [[TGModernButton alloc] init];
+#ifndef DWEL_STANDALONE
         _alternativeLanguageButton.modernHighlight = true;
         [_alternativeLanguageButton setTitleColor:accentColor];
+#endif
         
         _alternativeLanguageButton.titleLabel.font = [UIFont systemFontOfSize:18.0];
         _alternativeLanguageButton.hidden = true;
         [_alternativeLanguageButton addTarget:self action:@selector(alternativeLanguageButtonPressed) forControlEvents:UIControlEventTouchUpInside];
         
+#ifndef DWEL_STANDALONE
         _alternativeLocalization = [[SVariable alloc] init];
         
         _localizationsDisposable = [[suggestedLocalizationSignal deliverOn:[SQueue mainQueue]] startStrictWithNext:^(TGSuggestedLocalization *next) {
@@ -255,6 +263,21 @@ typedef enum {
                 }
             }
         } file:__FILE_NAME__ line:__LINE__];
+#endif
+    }
+    return self;
+}
+
+- (instancetype)initWithDwelGram:(BOOL)enabled {
+    self = [self initWithBackgroundColor:UIColor.systemBackgroundColor primaryColor:UIColor.labelColor buttonColor:UIColor.systemBlueColor accentColor:UIColor.systemBlueColor regularDotColor:UIColor.systemGray4Color highlightedDotColor:UIColor.systemBlueColor suggestedLocalizationSignal:nil];
+    if (self) {
+        _headlines = @[@"DwelGram", @"Звёзды", @"Подарки", @"Общение", @"Группы", @"Личный номер"];
+        _descriptions = @[@"Сообщения, звёзды и подарки\nв одном приложении.",
+                          @"Твой баланс в **DwelGram**\nначинается с нуля.",
+                          @"Собирай подарки и показывай\nих в своём профиле.",
+                          @"Отправляй сообщения\nи фотографии друзьям.",
+                          @"Общайся в группах и читай\nновости каналов.",
+                          @"Выбери префикс и получи\nсвой номер **DwelGram**."];
     }
     return self;
 }
@@ -716,7 +739,9 @@ typedef enum {
     [[NSNotificationCenter defaultCenter] removeObserver:_didEnterBackgroundObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:_willEnterBackgroundObserver];
     
+#ifndef DWEL_STANDALONE
     [_localizationsDisposable dispose];
+#endif
     
     [self freeGL];
 }

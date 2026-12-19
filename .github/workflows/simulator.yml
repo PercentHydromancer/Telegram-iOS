@@ -18,6 +18,7 @@ jobs:
             submodules/AvatarPlaceholderColors
             submodules/lottie-ios
             submodules/Display
+            submodules/RMIntro
             submodules/TelegramUI/Resources
             DwelGram
       - run: |
@@ -38,9 +39,17 @@ jobs:
             sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
             base64 -i "$RUNNER_TEMP/$mode.png" -b 4000 | sed "s/^/SCREEN-$mode-/"
           done
+          xcrun simctl terminate "$id" org.dwelgram.mobile
+          xcrun simctl ui "$id" appearance light
+          xcrun simctl launch "$id" org.dwelgram.mobile -DwelPhonePreview -AppleLanguages '(ru)'
+          sleep 5
+          xcrun simctl io "$id" screenshot phone.png
+          sips -Z 1050 phone.png --out "$RUNNER_TEMP/phone.png"
+          base64 -i "$RUNNER_TEMP/phone.png" -b 4000 | sed "s/^/SCREEN-phone-/"
       - uses: actions/upload-artifact@v4
         with:
           name: DwelGram-screens
           path: |
             light.png
             dark.png
+            phone.png

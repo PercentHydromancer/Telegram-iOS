@@ -277,33 +277,8 @@ struct Messenger: View {
     }
 
     private var signInForm: some View {
-        Group {
-            Section {
-                DwelMotion(name: "IntroPhone").frame(height: 124)
-                Picker("Аккаунт", selection: $registering) {
-                    Text("Регистрация").tag(true)
-                    Text("Войти").tag(false)
-                }.pickerStyle(.segmented)
-                .onChange(of: registering) { _ in
-                    password = ""
-                    confirmPassword = ""
-                    error = ""
-                }
-                if registering {
-                    Text("Выбери начало номера. Остальные цифры DwelGram создаст автоматически.")
-                    Picker("Префикс", selection: $prefix) {
-                        ForEach(["+7", "+380", "+888"], id: \.self) { Text($0) }
-                    }.pickerStyle(.segmented)
-                } else {
-                    TextField("Номер DwelGram", text: $number)
-                        .keyboardType(.phonePad).textContentType(.username)
-                }
-                SecureField("Пароль от 12 символов", text: $password)
-                    .textContentType(registering ? .newPassword : .password)
-                if registering {
-                    SecureField("Повтори пароль", text: $confirmPassword).textContentType(.newPassword)
-                }
-                Button(registering ? "Получить номер" : "Войти") {
+        AuthorizationFlow(registering: $registering, prefix: $prefix, number: $number,
+                          password: $password, confirmation: $confirmPassword, error: $error) {
                     run {
                         let fields = registering ? ["prefix":prefix,"password":password] :
                             ["number":number,"password":password]
@@ -323,20 +298,15 @@ struct Messenger: View {
                         try await refresh()
                     }
                 }
-                .disabled(password.count < 12 || password.count > 128 ||
-                          (registering ? confirmPassword != password : number.isEmpty))
-            } footer: {
-                Text("Тестовый сервер. Данные могут исчезнуть при перезапуске. Используй отдельный пароль. Не отправляй личные данные.")
-            }
-        }
     }
 
     var body: some View {
         NavigationStack {
-            List {
+            Group {
                 if token.isEmpty {
                     signInForm
                 } else {
+                    List {
                     Section(number) {
                         Button { UIPasteboard.general.string = number } label: {
                             Label("Скопировать мой номер", systemImage: "doc.on.doc")
@@ -378,6 +348,7 @@ struct Messenger: View {
                         }
                     }
                 }
+                }
             }
             .disabled(busy)
             .onAppear {
@@ -402,7 +373,8 @@ struct Messenger: View {
                     }
                 }
             }
-            .navigationTitle("DwelGram")
+            .navigationTitle(token.isEmpty ? "" : "DwelGram")
+            .toolbar(token.isEmpty ? .hidden : .visible, for: .navigationBar)
             .alert("Твой номер DwelGram", isPresented: $issued) {
                 Button("Скопировать") { UIPasteboard.general.string = number }
                 Button("Готово", role: .cancel) {}

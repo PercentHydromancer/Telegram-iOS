@@ -6,6 +6,10 @@ struct DwelMotion: UIViewRepresentable {
     let name: String
     func makeUIView(context: Context) -> AnimationView {
         let view = AnimationView()
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.contentMode = .scaleAspectFit
         view.loopMode = .loop
         if let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Animations"),
@@ -20,6 +24,11 @@ struct DwelMotion: UIViewRepresentable {
             view.addSubview(label)
         }
         return view
+    }
+    @available(iOS 16.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnimationView, context: Context) -> CGSize? {
+        let side = proposal.height ?? proposal.width ?? 100
+        return CGSize(width: proposal.width ?? side, height: side)
     }
     func updateUIView(_ uiView: AnimationView, context: Context) {}
     static func dismantleUIView(_ uiView: AnimationView, coordinator: ()) { uiView.stop() }
