@@ -29,7 +29,7 @@ struct TabStrip:View {
                             } else if active==i {
                                 DwelMotion(name:symbols[i]).id(i)
                             } else {
-                                Image(symbols[i]).renderingMode(.template).resizable().scaledToFit()
+                                bundledArt(symbols[i]).renderingMode(.template).resizable().scaledToFit()
                             }
                         }.frame(width:26,height:26)
                         Text(names[i]).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)

@@ -169,6 +169,7 @@ struct ProfileCard: View {
                         LabeledContent("Аккаунты", value: String(stats.accounts))
                         LabeledContent("Сообщения", value: String(stats.messages))
                     }
+                    ChannelAdmin { path,fields in perform(path,fields) }.disabled(working)
                     Section("Выдача звёзд и подарков") {
                         TextField("Номер • пусто для себя", text: $target)
                         TextField("Количество звёзд", text: $amount).keyboardType(.numberPad)
@@ -214,6 +215,8 @@ struct Letter: Identifiable, Decodable {
     let id, sent: Int
     let photo: Int?
     let sender, recipient, body: String
+    var verified:Bool? = nil
+    var alias:String? = nil
     var voice:Int? = nil
     var quoted:Int? = nil
     var excerpt:String? = nil
@@ -320,6 +323,7 @@ struct Messenger: View {
         me=nil; peers=[:]; invitations=[]; editor=false
         DeviceSession.clear()
         profile = nil
+        resolved=nil;showResolved=false
         tab = 0; composing = false; archive = false
         stats = nil
         token = ""; letters = []; search = ""; peer = ""; number = ""
@@ -342,7 +346,7 @@ struct Messenger: View {
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, fetch: { before in
+        ThreadScreen(user: number, address: address, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             return try JSONDecoder().decode([Letter].self, from: data)
         }, photoData: { id in
@@ -364,6 +368,8 @@ struct Messenger: View {
 
     @State private var tab = 0
     @State private var composing = false
+    @State private var resolved:String?
+    @State private var showResolved=false
     @State private var archive = false
     @AppStorage("dwelPinned") private var pins = Data()
     @AppStorage("dwelArchive") private var archived = Data()
@@ -481,9 +487,32 @@ struct Messenger: View {
             if composing {
                 TextField("Номер, #чат, !канал или @бот", text: $peer)
                     .autocorrectionDisabled().textInputAutocapitalization(.never)
-                if !peer.isEmpty { NavigationLink("Открыть") { thread(peer) } }
+                if peer.hasPrefix("@") {
+                    Button("Найти по имени") {
+                        run {
+                            let data=try await request("resolve",["handle":peer])
+                            let value=try JSONDecoder().decode([String:String].self,from:data)
+                            if let address=value["address"] {resolved=address;showResolved=true}
+                        }
+                    }
+                } else if !peer.isEmpty { NavigationLink("Открыть") { thread(peer) } }
             }
-            if sorted.isEmpty && !composing {
+            if search.isEmpty || "botfather".contains(search.lowercased()) {
+                if !archive {
+                    NavigationLink {
+                        BotFather(request:{ try await request($0,$1) },chat:{AnyView(thread($0))})
+                    } label: {
+                        HStack(spacing:12) {
+                            MenuGlyph(name:"Chatbot").scaleEffect(1.6).frame(width:60,height:60)
+                            VStack(alignment:.leading,spacing:4) {
+                                HStack {Text("BotFather").font(.headline);Image(systemName:"checkmark.seal.fill").foregroundColor(.blue)}
+                                Text("Создание ботов DwelGram и API").foregroundColor(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
+            if sorted.isEmpty && !composing && (archive || !search.isEmpty) && !"botfather".contains(search.lowercased()) {
                 VStack(spacing: 14) {
                     DwelMotion(name: "IntroPhone").frame(width: 92,height: 92)
                     Text(search.isEmpty ? (archive ? "Архив пуст" : "Пока нет сообщений") : "Ничего не найдено").font(.headline)
@@ -512,6 +541,9 @@ struct Messenger: View {
             }
         }
         .listStyle(.plain)
+        .navigationDestination(isPresented:$showResolved) {
+            if let resolved {thread(resolved)}
+        }
         .searchable(text:$search,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск по чатам")
         .refreshable { do { try await refresh() } catch { self.error = error.localizedDescription } }
     }
@@ -566,7 +598,7 @@ struct Messenger: View {
                     number="+88800000001"
                     me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,handle:"sasha",bio:"Фотографирую город")
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
-                        Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text)
+                        Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
                     peers["+700000001"]=DwelProfile(number:"+700000001",name:"Аня",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
@@ -621,6 +653,12 @@ struct Messenger: View {
                         peer = space["address"] ?? ""
                         tab = 0; composing = true
                         return "Создано " + peer
+                    }
+                    if path=="admin/verify" || path=="admin/username" {
+                        peers=[:]
+                        try await refresh()
+                        try await readMe()
+                        return "Изменения сохранены"
                     }
                     if path=="gifts/upgrade" || path=="gifts/send" {
                         try await readMe()

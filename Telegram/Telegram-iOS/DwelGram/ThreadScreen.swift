@@ -22,9 +22,11 @@ struct DialogLine: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
                     Text(name?.isEmpty == false ? name! : String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0))).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                    if item.verified==true {Image(systemName:"checkmark.seal.fill").foregroundColor(Color(dgRGB:0x0a84ff)).accessibilityLabel("Подтверждённый канал")}
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
+                if let alias=item.alias {Text("@"+alias).font(.caption).foregroundColor(.secondary)}
                 if preview { Text((item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
         }
@@ -40,6 +42,7 @@ struct ThreadScreen: View {
     let address: String
     var displayName:String? = nil
     var avatar:String? = nil
+    var verified:Bool = false
     let fetch: (Int?) async throws -> [Letter]
     @StateObject private var recording=ClipRecorder()
     @State private var callPrompt=false
@@ -56,6 +59,8 @@ struct ThreadScreen: View {
     @State private var attachment: Data?
     @State private var reply:Letter?
     @State private var draft = ""
+    @State private var emojiShown=false
+    @FocusState private var typing:Bool
     @State private var editing: Int?
     @State private var feedback = ""
     @State private var sending = false
@@ -132,6 +137,8 @@ struct ThreadScreen: View {
             HStack(alignment:.bottom,spacing:5) {
                 if let url=Calls.room(item.body) {
                     Link("Открыть звонок в Jitsi",destination:url)
+                } else if let animation=DwelEmoji.animated[item.body] {
+                    DwelMotion(name:animation).frame(width:90,height:90).accessibilityLabel(item.body)
                 } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
@@ -199,7 +206,7 @@ struct ThreadScreen: View {
             HStack {
                 if editing == nil && recording.clip==nil && !recording.capturing && !recording.pending {
                     PhotosPicker(selection: $selection, matching: .images) {
-                        Image("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:27,height:27).foregroundStyle(Color.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
+                        bundledArt("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:27,height:27).foregroundStyle(Color.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }
                 }
                 Text(draft + " ")
@@ -208,15 +215,24 @@ struct ThreadScreen: View {
                     .hidden()
                     .overlay {
                         TextField("Сообщение", text: $draft, axis: .vertical)
-                            .font(.body).lineLimit(1...5)
+                            .font(.body).lineLimit(1...5).focused($typing)
+                            .onChange(of:typing){ value in if value {emojiShown=false} }
                     }
-                    .padding(.horizontal,14).padding(.vertical,8)
+                    .padding(.leading,14).padding(.trailing,40).padding(.vertical,8)
+                    .overlay(alignment:.trailing) {
+                        Button {
+                            typing=false
+                            emojiShown.toggle()
+                        } label:{
+                            bundledArt("DGAccessoryIconStickers").renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).foregroundColor(.secondary).frame(width:40,height:40)
+                        }.accessibilityLabel("Эмодзи")
+                    }
                     .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
                 if editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                     Button {
                         if recording.capturing {recording.finish()} else {recording.start()}
                     } label:{
-                        Group { if recording.capturing {Image(systemName:"stop.fill")} else {Image("DGIconMicrophone").renderingMode(.template).resizable().scaledToFit().frame(width:25,height:25)} }.font(.title2)
+                        Group { if recording.capturing {Image(systemName:"stop.fill")} else {bundledArt("DGIconMicrophone").renderingMode(.template).resizable().scaledToFit().frame(width:25,height:25)} }.font(.title2)
                             .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }.disabled(recording.pending)
                 } else {
@@ -225,6 +241,7 @@ struct ThreadScreen: View {
                     }.disabled(recording.capturing || recording.pending || (recording.clip==nil && attachment==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                 }
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
+            if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown)}
         }
         .background(ChatWallpaper().ignoresSafeArea())
         .navigationTitle("")
@@ -250,7 +267,7 @@ struct ThreadScreen: View {
             }
             ToolbarItem(placement:.principal) {
                 Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    Text(displayName?.isEmpty == false ? displayName! : address).font(.headline).foregroundStyle(Color.primary)
+                    Text((displayName?.isEmpty == false ? displayName! : address)+(verified ? " ✓" : "")).font(.headline).foregroundStyle(Color.primary)
                         .lineLimit(1).padding(.horizontal,22).frame(height:40).background(.regularMaterial,in:Capsule())
                 }
             }

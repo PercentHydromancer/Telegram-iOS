@@ -11,6 +11,15 @@ extension Color {
     }
 }
 
+func bundledArt(_ name:String) -> Image {
+    if let url=Bundle.main.url(forResource:name,withExtension:"png"),
+       let source=UIImage(contentsOfFile:url.path) {
+        return Image(uiImage:source)
+    }
+    return Image(systemName:"circle")
+}
+
+@available(iOS 16.0,*)
 struct MenuGlyph:View {
     let name:String
     var tint:Int {
@@ -32,12 +41,13 @@ struct MenuGlyph:View {
             if name=="Link" {
                 Image(systemName:"at").font(.system(size:20,weight:.semibold)).foregroundColor(.white)
             } else {
-                Image("DG"+name).renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).foregroundColor(.white)
+                bundledArt("DG"+name).renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).foregroundColor(.white)
             }
         }.frame(width:30,height:30)
     }
 }
 
+@available(iOS 16.0,*)
 struct MenuTitle:View {
     let title:String
     let icon:String

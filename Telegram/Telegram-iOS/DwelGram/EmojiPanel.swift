@@ -1,0 +1,46 @@
+import SwiftUI
+
+enum DwelEmoji {
+    static let tabs=["😀","🐶","🍏","⚽️","🚗","⌚️","🩷","🏳️"]
+    static let groups:[[String]] = {
+        guard let file=Bundle.main.url(forResource:"DwelEmoji",withExtension:"txt"),
+              let raw=try? String(contentsOf:file,encoding:.utf8) else {return []}
+        // Same eight blocks as EmojiPagerContentComponentStaticEmoji, retaining skin tones.
+        let first=raw.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:String(repeating:"=",count:41))[0]
+        return first.trimmingCharacters(in:.whitespacesAndNewlines).components(separatedBy:"\n\n\n").prefix(8).map { block in
+            block.components(separatedBy:"\"").enumerated().compactMap { index,value in index%2==1 && !value.isEmpty ? value:nil }
+        }
+    }()
+    static let animated=["👋":"HandWaveEmoji","✨":"SparklesEmoji","💤":"ZzzEmoji","🗺️":"MapEmoji","✍️":"WriteEmoji","🔗":"MessageLinkEmoji","⭐":"PremiumStar","🎁":"GiftUnpack","🔥":"anim_flame_1"]
+}
+
+@available(iOS 16.0,*)
+struct EmojiPanel:View {
+    @Binding var draft:String
+    @Binding var shown:Bool
+    @State private var tab=0
+    var body:some View {
+        VStack(spacing:6) {
+            HStack(spacing:0) {
+                ForEach(DwelEmoji.tabs.indices,id:\.self) { i in
+                    Button {tab=i} label:{Text(DwelEmoji.tabs[i]).frame(maxWidth:.infinity,minHeight:32).background(tab==i ? Color.blue.opacity(0.16):.clear,in:Circle())}
+                }
+                Button {tab=8} label:{Image(systemName:"star.fill").foregroundColor(.purple).frame(width:30)}
+                Button {shown=false} label:{Image(systemName:"xmark.circle.fill").foregroundColor(.secondary)}
+            }
+            ScrollView {
+                if tab==8 {Text("Анимированные эмодзи DwelGram").font(.footnote)}
+                let values=tab==8 ? DwelEmoji.animated.keys.sorted() : (DwelEmoji.groups.indices.contains(tab) ? DwelEmoji.groups[tab] : [])
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:tab==8 ? 58:36),spacing:3)],spacing:4) {
+                    ForEach(values.indices,id:\.self) { i in
+                        Button {draft += values[i]} label:{
+                            if tab==8,let name=DwelEmoji.animated[values[i]] {
+                                DwelMotion(name:name).frame(width:50,height:50).allowsHitTesting(false)
+                            } else {Text(values[i]).font(.system(size:27)).frame(height:37)}
+                        }.accessibilityLabel(values[i])
+                    }
+                }
+            }.id(tab)
+        }.padding(9).frame(height:260).background(.regularMaterial)
+    }
+}
