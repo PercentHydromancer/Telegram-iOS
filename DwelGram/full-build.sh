@@ -26,6 +26,10 @@ config.update(bundle_id="org.dwelgram",api_id="0",api_hash="0"*32,team_id="00000
 with open("build-input-dwel.json","w") as out:
     json.dump(config,out)
 PY
+# Keep AVFoundation deprecations visible without failing the compatibility build.
+for module in ICloudResources MediaPlayer TextInputMenu; do
+    sed -i '' '/"-warnings-as-errors",/d' "submodules/$module/BUILD"
+done
 echo "Compiling full //Telegram:DwelGram dependency graph"
 python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/telegram-bazel-cache" build \
   --configurationPath=build-input-dwel.json --xcodeManagedCodesigning \
