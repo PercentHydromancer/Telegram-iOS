@@ -22,17 +22,33 @@ enum DwelEmoji {
 struct EmojiPanel:View {
     @Binding var draft:String
     @Binding var shown:Bool
+    let sendSticker:(String)->Void
     @State private var tab=0
+    #if targetEnvironment(simulator)
+    @State private var stickers=ProcessInfo.processInfo.arguments.contains("-DwelStickers")
+    #else
+    @State private var stickers=false
+    #endif
     var body:some View {
         VStack(spacing:6) {
-            HStack(spacing:0) {
+            if !stickers { HStack(spacing:0) {
                 ForEach(DwelEmoji.tabs.indices,id:\.self) { i in
                     Button {tab=i} label:{DwelMotion(name:"emojicat_"+DwelEmoji.categoryAnimations[i]).frame(width:24,height:24).allowsHitTesting(false).accessibilityLabel(DwelEmoji.tabs[i]).frame(maxWidth:.infinity,minHeight:32).background(tab==i ? Color.blue.opacity(0.16):.clear,in:Circle())}
                 }
-                Button {tab=8} label:{Image(systemName:"star.fill").foregroundColor(.purple).frame(width:30)}
+                Button {tab=8} label:{bundledArt("DGOriginalStarMedium").resizable().scaledToFit().frame(width:24,height:24).accessibilityLabel("Анимированные эмодзи")}
                 Button {shown=false} label:{Image(systemName:"xmark.circle.fill").foregroundColor(.secondary)}
-            }
-            ScrollView {
+            }}
+            if stickers {
+                ScrollView {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:80))]) {
+                        ForEach(DwelSticker.names,id:\.self) { name in
+                            Button {sendSticker(name)} label:{
+                                DwelSticker(name:name).frame(width:76,height:76).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            } else {ScrollView {
                 if tab==8 {Text("Анимированные эмодзи DwelGram").font(.footnote)}
                 let values=tab==8 ? DwelEmoji.animated.keys.sorted() : (DwelEmoji.groups.indices.contains(tab) ? DwelEmoji.groups[tab] : [])
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:tab==8 ? 58:36),spacing:3)],spacing:4) {
@@ -44,7 +60,11 @@ struct EmojiPanel:View {
                         }.accessibilityLabel(values[i])
                     }
                 }
-            }.id(tab)
+            }.id(tab)}
+            Picker("Панель",selection:$stickers) {
+                Text("Эмодзи").tag(false)
+                Text("Стикеры").tag(true)
+            }.pickerStyle(.segmented)
         }.padding(9).frame(height:260).background(.regularMaterial)
     }
 }

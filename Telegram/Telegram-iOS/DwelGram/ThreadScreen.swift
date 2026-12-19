@@ -27,7 +27,7 @@ struct DialogLine: View {
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
                 if let alias=item.alias {Text("@"+alias).font(.caption).foregroundColor(.secondary)}
-                if preview { Text((item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
+                if preview { Text(DwelSticker.decode(item.body) != nil ? "Стикер" : (item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
         }
         .padding(.vertical, 4)
@@ -46,6 +46,24 @@ struct ThreadScreen: View {
     let fetch: (Int?) async throws -> [Letter]
     @StateObject private var recording=ClipRecorder()
     @State private var callPrompt=false
+    @State private var broadcasting=false
+    @State private var stream=""
+    private var isSpace:Bool {address.hasPrefix("!") || address.hasPrefix("#")}
+    private func publish(_ body:String) {
+        guard !sending else{return}
+        sending=true
+        Task { @MainActor in
+            defer {sending=false}
+            do {
+                var fields=["number":address,"body":body]
+                if let reply {fields["replyTo"]=String(reply.id)}
+                try await post("messages",fields)
+                reply=nil
+                stream=""
+                await load()
+            } catch {feedback=error.localizedDescription}
+        }
+    }
     @Environment(\.openURL) private var openURL
     let photoData: (Int) async throws -> Data
     let voiceData: (Int) async throws -> Data
@@ -59,7 +77,11 @@ struct ThreadScreen: View {
     @State private var attachment: Data?
     @State private var reply:Letter?
     @State private var draft = ""
+    #if targetEnvironment(simulator)
+    @State private var emojiShown=ProcessInfo.processInfo.arguments.contains("-DwelStickers")
+    #else
     @State private var emojiShown=false
+    #endif
     @FocusState private var typing:Bool
     @State private var editing: Int?
     @State private var feedback = ""
@@ -135,7 +157,11 @@ struct ThreadScreen: View {
                 .overlay(alignment:.leading){Rectangle().fill(mine ? Color.green : .orange).frame(width:3)}.clipShape(RoundedRectangle(cornerRadius:5))
             }
             HStack(alignment:.bottom,spacing:5) {
-                if let url=Calls.room(item.body) {
+                if let sticker=DwelSticker.decode(item.body) {
+                    DwelSticker(name:sticker).frame(width:148,height:148)
+                } else if isSpace,let url=Broadcast.parse(item.body) {
+                    BroadcastLink(url:url)
+                } else if let url=Calls.room(item.body) {
                     Button("Открыть звонок в Jitsi") {
                         Task { @MainActor in
                             do {
@@ -144,8 +170,8 @@ struct ThreadScreen: View {
                             } catch {feedback=error.localizedDescription}
                         }
                     }
-                } else if let animation=DwelEmoji.animated[item.body] {
-                    DwelMotion(name:animation).id(animation).frame(width:90,height:90).accessibilityLabel(item.body)
+                } else if AnimatedLine.supported(item.body) {
+                    AnimatedLine(text:item.body)
                 } else if !item.body.isEmpty { Text(item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
@@ -154,7 +180,7 @@ struct ThreadScreen: View {
             }
         }
         .padding(.horizontal,10).padding(.vertical,6)
-        .background(mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground),
+        .background(DwelSticker.decode(item.body) != nil ? Color.clear : (mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground)),
                     in:BubbleContour(mine:mine,above:above,below:below,radius:radius))
         .contextMenu {
             Button("Ответить") { editing=nil; reply=item }
@@ -248,7 +274,10 @@ struct ThreadScreen: View {
                     }.disabled(recording.capturing || recording.pending || (recording.clip==nil && attachment==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                 }
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
-            if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown)}
+            if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown) {name in
+                guard editing==nil else {feedback="Завершите редактирование";return}
+                publish(DwelSticker.message(name))
+            }.disabled(sending)}
         }
         .background(ChatWallpaper().ignoresSafeArea())
         .navigationTitle("")
@@ -269,7 +298,12 @@ struct ThreadScreen: View {
         .toolbar {
             ToolbarItem(placement:.navigationBarTrailing) {
                 if !address.hasPrefix("@") && address != user {
-                    Button {callPrompt=true} label:{Image(systemName:"phone")}
+                    if isSpace {
+                        Menu {
+                            Button("Голосовой чат в Jitsi"){callPrompt=true}
+                            Button("Поделиться прямым эфиром"){broadcasting=true}
+                        } label:{Image(systemName:"video")}
+                    } else {Button {callPrompt=true} label:{Image(systemName:"phone")}}
                 }
             }
             ToolbarItem(placement:.principal) {
@@ -285,6 +319,12 @@ struct ThreadScreen: View {
             }
         }
         .onDisappear {recording.discard()}
+        .alert("Прямой эфир",isPresented:$broadcasting) {
+            TextField("https://…/live.m3u8",text:$stream).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Опубликовать"){publish(Broadcast.prefix+stream)}
+                .disabled(Broadcast.parse(Broadcast.prefix+stream)==nil || sending)
+            Button("Отмена",role:.cancel){}
+        } message:{Text("Укажите общедоступную ссылку HLS. Участники увидят адрес и смогут смотреть эфир в приложении.")}
         .confirmationDialog("Отправить в этот чат ссылку на голосовую встречу в Jitsi Meet?",isPresented:$callPrompt,titleVisibility:.visible) {
             Button("Отправить и открыть Jitsi Meet") {
                 Task { @MainActor in

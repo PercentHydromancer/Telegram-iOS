@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             Telegram/Telegram-iOS
+            Telegram/WatchApp/Assets/SampleStickers
+            submodules/TelegramUI/Components/MediaEditor/Tests/Resources
             submodules/TelegramPresentationData
             submodules/AvatarPlaceholderColors
             submodules/lottie-ios
@@ -61,6 +63,12 @@ jobs:
           xcrun simctl io "$id" screenshot thread.png
           sips -Z 1050 thread.png --out "$RUNNER_TEMP/thread.png"
           base64 -i "$RUNNER_TEMP/thread.png" -b 4000 | sed "s/^/SCREEN-thread-/"
+          xcrun simctl terminate "$id" org.dwelgram.mobile
+          xcrun simctl launch "$id" org.dwelgram.mobile -DwelThreadPreview -DwelStickers -AppleLocale ru_RU -AppleLanguages '(ru)'
+          sleep 4
+          xcrun simctl io "$id" screenshot stickers.png
+          sips -Z 1050 stickers.png --out "$RUNNER_TEMP/stickers.png"
+          base64 -i "$RUNNER_TEMP/stickers.png" -b 4000 | sed "s/^/SCREEN-stickers-/"
           for mode in contacts calls dialogs settings edit birthday; do
             xcrun simctl terminate "$id" org.dwelgram.mobile
             xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
@@ -77,6 +85,7 @@ jobs:
             dark.png
             phone.png
             thread.png
+            stickers.png
             contacts.png
             calls.png
             dialogs.png

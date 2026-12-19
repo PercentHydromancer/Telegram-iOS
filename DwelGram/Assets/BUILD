@@ -2,7 +2,7 @@ load("@build_bazel_rules_apple//apple:resources.bzl", "apple_resource_group")
 
 apple_resource_group(
     name = "MotionResources",
-    resources = glob(["*.png","DwelEmoji.txt"]),
+    resources = glob(["*.png","*.apng","DwelEmoji.txt"]),
     structured_resources = glob(["Animations/*.json"], allow_empty = True),
     visibility = ["//Telegram:__pkg__"],
 )

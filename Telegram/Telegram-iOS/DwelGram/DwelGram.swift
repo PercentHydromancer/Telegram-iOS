@@ -115,7 +115,7 @@ struct ProfileCard: View {
                     .frame(maxWidth: .infinity).padding(.vertical)
                 }
                 if let stars = profile.stars {
-                    LabeledContent("⭐ Звёзды DwelGram", value: String(stars))
+                    HStack {bundledArt("DGOriginalBalanceStar").resizable().scaledToFit().frame(width:25,height:25);Text("Мои звёзды");Spacer();Text(String(stars))}
                 }
                 if let gifts = profile.gifts, !gifts.isEmpty {
                     Section("Обычные подарки") {
@@ -432,7 +432,7 @@ struct Messenger: View {
             if showSetting("Звёзды и подарки") {
                 Section {
                     Button {openProfile()} label:{
-                        HStack { MenuTitle("Звёзды и подарки","Stars");Spacer();Text(me?.stars.map{String($0)} ?? "—").foregroundStyle(.secondary) }
+                        HStack { MenuTitle("Звёзды и подарки","Stars");Spacer(); bundledArt("DGOriginalStarMedium").resizable().scaledToFit().frame(width:18,height:18);Text(me?.stars.map{String($0)} ?? "—").foregroundStyle(.secondary) }
                     }.tint(.primary)
                 }
             }
@@ -530,9 +530,9 @@ struct Messenger: View {
                         BotFather(request:{ try await request($0,$1) },chat:{AnyView(thread($0))})
                     } label: {
                         HStack(spacing:12) {
-                            MenuGlyph(name:"Chatbot").scaleEffect(1.6).frame(width:60,height:60)
+                            Portrait(name:"B",side:60,identity:"BotFather")
                             VStack(alignment:.leading,spacing:4) {
-                                HStack {Text("BotFather").font(.headline);Image(systemName:"checkmark.seal.fill").foregroundColor(.blue)}
+                                HStack {Text("BotFather").font(.headline);BadgeMark()}
                                 Text("Создание ботов DwelGram и API").foregroundColor(.secondary).lineLimit(2)
                             }
                         }
