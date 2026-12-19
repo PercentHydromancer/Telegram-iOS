@@ -198,3 +198,23 @@ class DwelTest(unittest.TestCase):
         with patch.dict(os.environ,DWEL_ADMIN_NUMBER=n):
             self.assertTrue(self.client.get("/profile",headers=auth).json()["canAdmin"])
         self.telegram.assert_not_called()
+
+    def test_unified_registration(self):
+        for prefix in ("+7","+380","+888"):
+            phone = {"number":prefix+"12345678"}
+            self.assertEqual(self.client.post("/lookup",json=phone).json(),{"exists":False})
+            data = dict(phone,prefix=prefix,name=" Анна ",password="test-only-secret-1234")
+            result = self.client.post("/register",json=data).json()
+            self.assertEqual(result["number"],phone["number"])
+            auth={"Authorization":"Bearer "+result["token"]}
+            profile = self.client.get("/profile",headers=auth).json()
+            self.assertEqual((profile["name"],profile["stars"]),("Анна",0))
+            self.assertEqual(self.client.post("/lookup",json=phone).json(),{"exists":True})
+            self.assertEqual(self.client.post("/signin",json=dict(phone,password=data["password"])).status_code,200)
+        self.assertEqual(self.client.post("/register",json=data).status_code,409)
+        self.telegram.assert_not_called()
+
+    def test_invalid_profile(self):
+        data = dict(number="+712345678",prefix="+7",name="Анна",password="test-only-secret-1234")
+        for change in (dict(prefix="+380"),dict(name=" "),dict(avatar="bad")):
+            self.assertEqual(self.client.post("/register",json=data|change).status_code,422)
