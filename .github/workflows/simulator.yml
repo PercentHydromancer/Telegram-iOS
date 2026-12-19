@@ -31,6 +31,7 @@ jobs:
             submodules/Display
             submodules/RMIntro
             submodules/TelegramUI/Resources
+            submodules/PasswordSetupUI/Resources
             DwelGram
       - run: |
           set -eu
