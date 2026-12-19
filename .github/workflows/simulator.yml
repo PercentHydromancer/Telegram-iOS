@@ -21,6 +21,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             Telegram/Telegram-iOS
+            submodules/TelegramPresentationData
             submodules/AvatarPlaceholderColors
             submodules/lottie-ios
             submodules/Display

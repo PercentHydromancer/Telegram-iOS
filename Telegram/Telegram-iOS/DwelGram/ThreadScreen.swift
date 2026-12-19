@@ -13,16 +13,17 @@ struct DialogLine: View {
     @AppStorage("dwelPreview") private var preview = true
     let item: Letter
     let user: String
+    let name:String?
+    let avatar:String?
     var body: some View {
         let address = item.address(for: user)
         HStack(spacing: 12) {
-            Circle().fill(Color.blue.gradient).frame(width: 50, height: 50)
-                .overlay(Text(String(address.suffix(2))).font(.headline).foregroundColor(.white))
+            Portrait(name:name?.isEmpty == false ? name! : address,avatar:avatar,side:60)
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(address).font(.headline).lineLimit(1)
+                    Text(name?.isEmpty == false ? name! : String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0))).font(.system(size:16,weight:.semibold)).lineLimit(1)
                     Spacer()
-                    Text(chatListTimestamp(item.sent, now: Date())).font(.caption).foregroundColor(.secondary)
+                    Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
                 if preview { Text((item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
             }
@@ -37,6 +38,8 @@ struct ThreadScreen: View {
     @AppStorage("dwelBubble") private var bubble = 0
     let user: String
     let address: String
+    var displayName:String? = nil
+    var avatar:String? = nil
     let fetch: (Int?) async throws -> [Letter]
     @StateObject private var recording=ClipRecorder()
     @State private var callPrompt=false
@@ -107,7 +110,9 @@ struct ThreadScreen: View {
         }
     }
 
-    func bubble(_ item: Letter) -> some View {
+    func bubble(_ item: Letter, index:Int) -> some View {
+        let above=index>0 && messages[index-1].sender==item.sender && item.sent-messages[index-1].sent<600
+        let below=index+1<messages.count && messages[index+1].sender==item.sender && messages[index+1].sent-item.sent<600
         let mine = item.sender == user
         return VStack(alignment: .leading, spacing: 4) {
             if !mine && address.hasPrefix("#") { Text(item.sender).font(.caption.bold()).foregroundColor(.blue) }
@@ -136,7 +141,7 @@ struct ThreadScreen: View {
         }
         .padding(.horizontal,10).padding(.vertical,6)
         .background(mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground),
-                    in:RoundedRectangle(cornerRadius:radius))
+                    in:BubbleContour(mine:mine,above:above,below:below,radius:radius))
         .contextMenu {
             Button("Ответить") { editing=nil; reply=item }
             Button("Скопировать") { UIPasteboard.general.string = item.body }
@@ -155,7 +160,7 @@ struct ThreadScreen: View {
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         if more { Button("Ранее") { Task { await load(older: true) } } }
-                        ForEach(messages) { item in bubble(item).id(item.id) }
+                        ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in bubble(item,index:index).id(item.id) }
                     }.padding(.horizontal,10).padding(.vertical,8)
                 }
                 .onChange(of: messages.last?.id) { id in
@@ -194,7 +199,7 @@ struct ThreadScreen: View {
             HStack {
                 if editing == nil && recording.clip==nil && !recording.capturing && !recording.pending {
                     PhotosPicker(selection: $selection, matching: .images) {
-                        Image(systemName: "paperclip").font(.title2).foregroundStyle(.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
+                        Image("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:27,height:27).foregroundStyle(Color.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }
                 }
                 Text(draft + " ")
@@ -211,7 +216,7 @@ struct ThreadScreen: View {
                     Button {
                         if recording.capturing {recording.finish()} else {recording.start()}
                     } label:{
-                        Image(systemName:recording.capturing ? "stop.fill":"mic").font(.title2)
+                        Group { if recording.capturing {Image(systemName:"stop.fill")} else {Image("DGIconMicrophone").renderingMode(.template).resizable().scaledToFit().frame(width:25,height:25)} }.font(.title2)
                             .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
                     }.disabled(recording.pending)
                 } else {
@@ -222,7 +227,7 @@ struct ThreadScreen: View {
             }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
         }
         .background(ChatWallpaper().ignoresSafeArea())
-        .navigationTitle(address)
+        .navigationTitle("")
         .task(id: selection) {
             attachment = nil
             guard let selected = selection else { return }
@@ -238,10 +243,22 @@ struct ThreadScreen: View {
             else { feedback = "Фотография слишком большая." }
         }.navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !address.hasPrefix("@") && address != user {
-                Button {callPrompt=true} label:{Image(systemName:"phone")}
+            ToolbarItem(placement:.navigationBarTrailing) {
+                if !address.hasPrefix("@") && address != user {
+                    Button {callPrompt=true} label:{Image(systemName:"phone")}
+                }
             }
-            if address.hasPrefix("+") { Button("Профиль", action: showProfile) }
+            ToolbarItem(placement:.principal) {
+                Button {if address.hasPrefix("+"){showProfile()}} label:{
+                    Text(displayName?.isEmpty == false ? displayName! : address).font(.headline).foregroundStyle(Color.primary)
+                        .lineLimit(1).padding(.horizontal,22).frame(height:40).background(.regularMaterial,in:Capsule())
+                }
+            }
+            ToolbarItem(placement:.navigationBarTrailing) {
+                Button {if address.hasPrefix("+"){showProfile()}} label:{
+                    Portrait(name:displayName ?? address,avatar:avatar,side:38).overlay(Circle().stroke(.white,lineWidth:2))
+                }.disabled(!address.hasPrefix("+"))
+            }
         }
         .onDisappear {recording.discard()}
         .confirmationDialog("Отправить в этот чат ссылку на голосовую встречу в Jitsi Meet?",isPresented:$callPrompt,titleVisibility:.visible) {

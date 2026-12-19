@@ -1,0 +1,85 @@
+import SwiftUI
+#if !DWEL_IPA
+import TelegramPresentationData
+import AvatarPlaceholderColors
+#endif
+
+// Palette from TelegramPresentationData/Resources/PresentationResourcesSettings.swift.
+extension Color {
+    init(dgRGB value:Int) {
+        self.init(red:Double(value >> 16)/255,green:Double((value >> 8)&255)/255,blue:Double(value & 255)/255)
+    }
+}
+
+struct MenuGlyph:View {
+    let name:String
+    var tint:Int {
+        switch name {
+        case "Profile":return 0xff453a
+        case "Phone","ChangePhone":return 0x34c759
+        case "Channel","Devices","Stars":return 0xff9f0a
+        case "Brush","Appearance":return 0x32ade6
+        case "Chatbot","Sticker":return 0xaf52de
+        case "Link":return 0x5e5ce6
+        case "Settings":return 0x8e8e93
+        default:return 0x0a84ff
+        }
+    }
+    var body:some View {
+        let color=Color(dgRGB:tint)
+        ZStack {
+            RoundedRectangle(cornerRadius:8,style:.continuous).fill(color.gradient)
+            if name=="Link" {
+                Image(systemName:"at").font(.system(size:20,weight:.semibold)).foregroundColor(.white)
+            } else {
+                Image("DG"+name).renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).foregroundColor(.white)
+            }
+        }.frame(width:30,height:30)
+    }
+}
+
+struct MenuTitle:View {
+    let title:String
+    let icon:String
+    init(_ title:String,_ icon:String){self.title=title;self.icon=icon}
+    var body:some View {
+        HStack(spacing:14) {
+            MenuGlyph(name:icon)
+            Text(title).foregroundColor(.primary)
+        }.frame(minHeight:32)
+    }
+}
+
+struct BubbleContour:Shape {
+    let mine:Bool
+    let above:Bool
+    let below:Bool
+    let radius:CGFloat
+    func path(in rect:CGRect)->Path {
+        let adjacent:MessageBubbleImageNeighbors = above ? (below ? .both : .bottom) : (below ? .top(side:false) : .none)
+        let r=min(radius,rect.height/2,rect.width/2)
+        let args=messageBubbleArguments(maxCornerRadius:r,minCornerRadius:min(r,7),incoming:false,neighbors:adjacent)
+        let w=rect.width,h=rect.height
+        var p=Path()
+        p.move(to:CGPoint(x:0,y:r))
+        p.addArc(tangent1End:.zero,tangent2End:CGPoint(x:w,y:0),radius:args.topLeftRadius)
+        p.addArc(tangent1End:CGPoint(x:w,y:0),tangent2End:CGPoint(x:w,y:h),radius:args.topRightRadius)
+        if args.drawTail && radius>6 {
+            p.addLine(to:CGPoint(x:w,y:h-10))
+            p.addQuadCurve(to:CGPoint(x:w+5,y:h),control:CGPoint(x:w,y:h-3))
+            p.addQuadCurve(to:CGPoint(x:w-7,y:h-2),control:CGPoint(x:w-1,y:h))
+            p.addQuadCurve(to:CGPoint(x:w-r,y:h),control:CGPoint(x:w-10,y:h))
+        } else {
+            p.addArc(tangent1End:CGPoint(x:w,y:h),tangent2End:CGPoint(x:0,y:h),radius:args.bottomRightRadius)
+        }
+        p.addArc(tangent1End:CGPoint(x:0,y:h),tangent2End:.zero,radius:args.bottomLeftRadius)
+        p.closeSubpath()
+        return mine ? p : p.applying(CGAffineTransform(a:-1,b:0,c:0,d:1,tx:w,ty:0))
+    }
+}
+
+func peerGradient(_ value:String)->LinearGradient {
+    let hash=value.utf8.reduce(0){($0 * 31 + Int($1)) % 65521}
+    let palette=avatarPlaceholderGradientColors[hash % avatarPlaceholderGradientColors.count]
+    return LinearGradient(colors:palette.map{Color(uiColor:$0)},startPoint:.bottom,endPoint:.top)
+}

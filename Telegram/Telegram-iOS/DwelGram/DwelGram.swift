@@ -226,6 +226,20 @@ struct Messenger: View {
     @AppStorage("dwelRefresh") private var automatic = true
     @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
+    @State private var peers:[String:DwelProfile]=[:]
+    @AppStorage("dwelBook") private var localBook=Data()
+    private var contacts:[String:String] {
+        (try? JSONDecoder().decode([String:[String:String]].self,from:localBook))?[number] ?? [:]
+    }
+    private func loadPeer(_ address:String) async {
+        guard address.hasPrefix("+"),peers[address]==nil,!token.isEmpty else{return}
+        #if targetEnvironment(simulator)
+        if token=="simulator-preview" {return}
+        #endif
+        guard let data=try? await request("profile",target:address),
+              let peer=try? JSONDecoder().decode(DwelProfile.self,from:data),!Task.isCancelled else{return}
+        peers[address]=peer
+    }
     @State private var me: DwelProfile?
     @State private var editor=false
     @State private var invitations:[Letter]=[]
@@ -303,7 +317,7 @@ struct Messenger: View {
     }
 
     func reset() {
-        me=nil; invitations=[]; editor=false
+        me=nil; peers=[:]; invitations=[]; editor=false
         DeviceSession.clear()
         profile = nil
         tab = 0; composing = false; archive = false
@@ -328,7 +342,7 @@ struct Messenger: View {
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, fetch: { before in
+        ThreadScreen(user: number, address: address, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             return try JSONDecoder().decode([Letter].self, from: data)
         }, photoData: { id in
@@ -344,7 +358,7 @@ struct Messenger: View {
     }
 
     var matching: [Letter] {
-        letters.filter { search.isEmpty || $0.address(for: number).localizedCaseInsensitiveContains(search)
+        letters.filter { search.isEmpty || (peers[$0.address(for:number)]?.display.localizedCaseInsensitiveContains(search) ?? false) || (contacts[$0.address(for:number)]?.localizedCaseInsensitiveContains(search) ?? false) || $0.address(for: number).localizedCaseInsensitiveContains(search)
             || $0.body.localizedCaseInsensitiveContains(search) }
     }
 
@@ -377,14 +391,14 @@ struct Messenger: View {
                 Button {editor=true} label:{Label("Изменить фотографию",systemImage:"camera.badge.plus")}.disabled(me==nil)
             }
             Section {
-                Button {openProfile()} label:{Label("Мой профиль",systemImage:"person.crop.circle.fill").foregroundColor(.primary)}
-                Button {openProfile()} label:{LabeledContent("⭐ Звёзды и подарки",value:me?.stars.map{String($0)} ?? "—")}
+                Button {openProfile()} label:{MenuTitle("Мой профиль","Profile")}
+                Button {openProfile()} label:{HStack { MenuTitle("Звёзды и подарки","Stars");Spacer();Text(me?.stars.map{String($0)} ?? "—").foregroundStyle(.secondary) }}
             }
             Section {
-                NavigationLink {thread(number)} label:{Label("Избранное",systemImage:"bookmark.fill")}
-                Button {tab=3} label:{Label("Недавние звонки",systemImage:"phone.fill")}
-                Button {UIPasteboard.general.string=number} label:{Label("Скопировать мой номер",systemImage:"doc.on.doc")}
-                        NavigationLink("Оформление и чаты") {
+                NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}
+                Button {tab=3} label:{MenuTitle("Недавние звонки","Phone")}
+                Button {UIPasteboard.general.string=number} label:{MenuTitle("Скопировать мой номер","ChangePhone")}
+                        NavigationLink {
                             Form {
                                 Picker("Оформление", selection: $theme) {
                                     Text("Системное").tag(0)
@@ -396,9 +410,9 @@ struct Messenger: View {
                                 Toggle("Обновлять чаты каждые 10 секунд", isOn: $automatic)
                                 ChatPreferences()
                                 NavigationLink("Анимации") { MotionGallery() }
-                            }.navigationTitle("Настройки")
-                        }
-                        Button("Обновить сообщения") { run { try await refresh() } }
+                            }.navigationTitle("Оформление и чаты")
+                        } label:{MenuTitle("Оформление и чаты","Appearance")}
+                        Button { run { try await refresh() } } label:{MenuTitle("Обновить сообщения","Messages")}
                         Button("Выйти", role: .destructive) {
                             run { _ = try await request("logout", [:]); reset() }
                         }
@@ -415,7 +429,7 @@ struct Messenger: View {
         Group {
             switch tab {
             case 2:
-                People(user:number,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
+                People(user:number,peers:peers,recent:letters.map{$0.address(for:number)},chat:{AnyView(thread($0))})
             case 3:
                 Calls(user:number,letters:invitations) { target,link in
                     _ = try await request("messages",["number":target,"body":link])
@@ -438,7 +452,7 @@ struct Messenger: View {
                 if tab==3 {try await readInvites()}
             } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
         }
-        .sheet(isPresented:$editor) {
+        .fullScreenCover(isPresented:$editor) {
             if let me {
                 ProfileEditor(person:me) { fields in
                     _ = try await request("profile/edit",fields)
@@ -479,9 +493,12 @@ struct Messenger: View {
             ForEach(sorted) { item in
                 let address = item.address(for:number)
                 NavigationLink { thread(address) } label: {
-                    DialogLine(item:item,user:number)
+                    DialogLine(item:item,user:number,name:contacts[address] ?? peers[address]?.display,avatar:peers[address]?.avatar)
                     if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
                 }
+                .task(id:address){await loadPeer(address)}
+                .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:14))
+                .listRowBackground(pinned.contains(address) ? Color(uiColor:.secondarySystemBackground) : Color(uiColor:.systemBackground))
                 .swipeActions(edge:.leading) {
                     Button { toggle(address,$pins) } label: {
                         Label(pinned.contains(address) ? "Открепить" : "Закрепить",systemImage:"pin")
@@ -551,6 +568,8 @@ struct Messenger: View {
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text)
                     }
+                    peers["+700000001"]=DwelProfile(number:"+700000001",name:"Аня",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
+                    peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     token="simulator-preview"
                     editor=mode=="-DwelSampleedit"
                     return
@@ -585,7 +604,7 @@ struct Messenger: View {
                     Button("Изм.") {editor=true}.disabled(me==nil)
                 }
                 if !token.isEmpty && tab == 0 {
-                    Button { composing.toggle() } label: { Image(systemName: composing ? "xmark.circle" : "square.and.pencil") }
+                    Button { composing.toggle() } label: { Image(systemName: composing ? "xmark" : "square.and.pencil").foregroundColor(.white).frame(width:40,height:40).background(Color(dgRGB:0x008cff),in:Circle()) }
                         .accessibilityLabel(composing ? "Закрыть" : "Новый диалог")
                 }
             }

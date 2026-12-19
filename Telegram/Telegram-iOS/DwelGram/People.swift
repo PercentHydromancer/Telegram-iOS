@@ -24,8 +24,7 @@ struct Portrait: View {
             if let avatar,let data = Data(base64Encoded:avatar),let image = UIImage(data:data) {
                 Image(uiImage:image).resizable().scaledToFill()
             } else {
-                let palette:[Color] = [.blue,.green,.orange,.purple,.pink,.teal]
-                Circle().fill(palette[name.utf8.reduce(0){$0+Int($1)} % palette.count].gradient)
+                Circle().fill(peerGradient(name))
                     .overlay(Text(name.hasPrefix("+") ? String(name.suffix(2)) : String(name.prefix(1)).uppercased()).font(.system(size:side*0.39,weight:.medium)).foregroundStyle(.white))
             }
         }.frame(width:side,height:side).clipShape(Circle())
@@ -68,20 +67,19 @@ struct ProfileEditor:View {
                     }
                 } footer:{ Text("Раздел «О себе» виден всем.") }
                 Section {
-                    Label("День рождения",systemImage:"birthday.cake.fill")
-                    TextField("ГГГГ-ММ-ДД",text:bind("birthday"))
+                    HStack {MenuTitle("День рождения","Cake");TextField("ГГГГ-ММ-ДД",text:bind("birthday")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
                 } footer:{Text("Дату видите только вы.")}
                 Section {
-                    LabeledContent("Номер",value:person.number)
-                    TextField("Имя пользователя без @",text:bind("handle"))
-                    Picker("Персональные цвета",selection:bind("accent")) {
+                    HStack {MenuTitle("Номер","Phone");Spacer();Text(person.number).foregroundStyle(.secondary)}
+                    HStack {MenuTitle("Имя пользователя","Link");TextField("имя",text:bind("handle")).multilineTextAlignment(.trailing).foregroundStyle(.secondary)}
+                    Picker(selection:bind("accent")) {
                         Text("Синий").tag("blue")
                         Text("Зелёный").tag("green")
                         Text("Оранжевый").tag("orange")
                         Text("Фиолетовый").tag("purple")
-                    }
-                    TextField("Канал !имя",text:bind("channel"))
-                    TextField("Автоматизация чатов @бот",text:bind("automation"))
+                    } label:{MenuTitle("Персональные цвета","Brush")}
+                    HStack {MenuTitle("Канал","Channel");TextField("!имя",text:bind("channel")).multilineTextAlignment(.trailing)}
+                    HStack {MenuTitle("Автоматизация чатов","Chatbot");TextField("@бот",text:bind("automation")).multilineTextAlignment(.trailing)}
                 } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if !problem.isEmpty { Text(problem).foregroundColor(.red) }
@@ -120,6 +118,7 @@ struct ProfileEditor:View {
 @available(iOS 16.0,*)
 struct People:View {
     let user:String
+    let peers:[String:DwelProfile]
     let recent:[String]
     let chat:(String)->AnyView
     @AppStorage("dwelBook") private var book=Data()
@@ -130,7 +129,7 @@ struct People:View {
     @State private var name=""
     var records:[String:[String:String]] { (try? JSONDecoder().decode([String:[String:String]].self,from:book)) ?? [:] }
     var body:some View {
-        let saved=records[user] ?? [:]
+        let saved=(records[user] ?? [:]).merging(peers.mapValues{$0.display}.filter{!$0.value.isEmpty}) {personal,_ in personal}
         let all=Array(Set(recent+Array(saved.keys))).filter { $0 != user && $0.hasPrefix("+") }
         let sorted=all.sorted { a,b in
             if alphabetical { return (saved[a] ?? a).localizedCaseInsensitiveCompare(saved[b] ?? b) == .orderedAscending }
@@ -142,7 +141,7 @@ struct People:View {
                 ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
                     NavigationLink {chat(n)} label:{
                         HStack(spacing:12) {
-                            Portrait(name:saved[n] ?? n)
+                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar)
                             VStack(alignment:.leading) {
                                 Text(saved[n] ?? n).font(.headline)
                                 if saved[n] != nil { Text(n).font(.subheadline).foregroundStyle(.secondary) }
