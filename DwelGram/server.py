@@ -34,6 +34,7 @@ class Login(Number):
 
 
 class Letter(BaseModel):
+    replyTo: int | None = Field(default=None,gt=0)
     number: str = Field(min_length=2,max_length=40)
     body: str = Field(default="", max_length=4000)
     photo: str | None = Field(default=None,max_length=2800000)
@@ -128,6 +129,15 @@ def send(data: Letter, authorization: str = Header("")):
             raise HTTPException(404)
         insert = "INSERT INTO messages(sender,recipient,body,sent) VALUES(?,?,?,?)"
         message_id = db.execute(insert+" RETURNING id",(sender,address,data.body,int(time.time()))).fetchone()[0]
+        if data.replyTo:
+            if not db.execute(f"SELECT 1 FROM messages WHERE id=:original AND id<:current AND {VISIBLE} AND {DIALOG}=:peer",
+                              dict(original=data.replyTo,current=message_id,user=sender,peer=address)).fetchone():
+                raise HTTPException(422)
+            db.execute("INSERT INTO quotes VALUES(?,?)",(message_id,data.replyTo))
+        if not space and address!=sender:
+            answer = db.execute("SELECT reply FROM spaces JOIN details ON automation=address AND creator=account WHERE account=?",(address,)).fetchone()
+            if answer and answer[0]:
+                db.execute(insert,(address,sender,"🤖 "+answer[0],int(time.time())))
         if photo:
             db.execute("INSERT INTO photos VALUES(?,?)",(message_id,photo))
         if space and space[0]:
@@ -147,7 +157,11 @@ def inbox(authorization: str = Header(""), number: str | None = None, before: in
     with closing(bot.connect()) as db:
         db.row_factory = sqlite3.Row
         params = dict(user=identity(db,authorization),number=number,before=before)
-        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo FROM messages WHERE {VISIBLE}
+        rows = db.execute(f"""SELECT *,CAST(EXISTS(SELECT 1 FROM photos WHERE message=messages.id) AS INTEGER) AS photo,
+            (SELECT original FROM quotes WHERE message=messages.id) AS quoted,
+            (SELECT m.body FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS excerpt,
+            (SELECT m.sender FROM quotes q JOIN messages m ON m.id=q.original WHERE q.message=messages.id) AS author
+            FROM messages WHERE {VISIBLE}
             AND (CAST(:number AS TEXT) IS NULL OR {DIALOG}=:number) AND (CAST(:before AS BIGINT) IS NULL OR id<:before)
             ORDER BY id DESC LIMIT 100""",params).fetchall()
         return [dict(row) for row in reversed(rows)]
@@ -219,8 +233,18 @@ def profile(authorization: str = Header(""), number: str | None = None):
         info = db.execute("SELECT name,avatar FROM identities WHERE account=?", (target,)).fetchone()
         if info:
             result.update(name=info[0],avatar=info[1])
+        details = db.execute("SELECT surname,bio,handle,birthday,accent,channel,automation FROM details WHERE account=?",(target,)).fetchone()
+        if details:
+            result.update(dict(zip(["surname","bio","handle","birthday","accent","channel","automation"],details)))
+            if target != user:
+                result.pop("automation")
+                result.pop("birthday")
+        result["collection"] = [dict(serial=a,name=g,variant=v) for a,g,v in db.execute(
+            "SELECT id,gift,variant FROM awards JOIN upgrades ON award=id WHERE account=? ORDER BY id DESC",(target,))]
+        if not result["collection"]:
+            result.pop("collection")
         result["gifts"] = [dict(name=g,count=c) for g,c in db.execute(
-            "SELECT gift,count(*) FROM awards WHERE account=? AND gift IS NOT NULL GROUP BY gift",(target,))]
+            "SELECT gift,count(*) FROM awards WHERE account=? AND gift IS NOT NULL AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) GROUP BY gift",(target,))]
         if target == user:
             result["stars"] = db.execute("SELECT coalesce(sum(stars),0) FROM awards WHERE account=?", (user,)).fetchone()[0]
         return result
@@ -415,3 +439,58 @@ async def request_limits(request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+class EditProfile(BaseModel):
+    name: str = Field(min_length=1,max_length=64)
+    surname: str = Field(default="",max_length=64)
+    bio: str = Field(default="",max_length=70)
+    avatar: str = Field(default="",max_length=400000)
+    handle: str = Field(default="",pattern=r"^(?:[a-zA-Z][a-zA-Z0-9_]{3,31})?$")
+    birthday: str = Field(default="",max_length=10)
+    accent: Literal["blue","green","purple","orange"] = "blue"
+    channel: str = Field(default="",max_length=33)
+    automation: str = Field(default="",max_length=33)
+
+
+@app.post("/profile/edit")
+def edit_profile(data: EditProfile, authorization: str = Header("")):
+    import datetime
+    with closing(bot.connect()) as db, db:
+        user = identity(db,authorization)
+        if not data.name.strip():
+            raise HTTPException(422)
+        try:
+            if data.birthday and datetime.date.fromisoformat(data.birthday)>datetime.date.today():
+                raise ValueError()
+            if data.avatar:
+                raw = base64.b64decode(data.avatar,validate=True)
+                if not raw.startswith(b"\xff\xd8\xff") or not raw.endswith(b"\xff\xd9"):
+                    raise ValueError()
+        except ValueError:
+            raise HTTPException(422)
+        for address, prefix in [(data.channel,"!"),(data.automation,"@")]:
+            if address and (not address.startswith(prefix) or not db.execute("SELECT 1 FROM spaces WHERE address=? AND creator=?",(address,user)).fetchone()):
+                raise HTTPException(403)
+        if data.handle and db.execute("SELECT 1 FROM details WHERE handle=? AND account<>?",(data.handle.lower(),user)).fetchone():
+            raise HTTPException(409)
+        db.execute("DELETE FROM details WHERE account=?",(user,))
+        if not db.execute("INSERT OR IGNORE INTO details VALUES(?,?,?,?,?,?,?,?)",(user,data.surname,data.bio,data.handle.lower() or None,data.birthday,data.accent,data.channel,data.automation)).rowcount:
+            raise HTTPException(409)
+        db.execute("DELETE FROM identities WHERE account=?",(user,))
+        db.execute("INSERT INTO identities VALUES(?,?,?)",(user,data.name.strip(),data.avatar))
+    return {"ok":True}
+
+
+class Upgrade(BaseModel):
+    gift: str = Field(min_length=1,max_length=40)
+
+
+@app.post("/gifts/upgrade")
+def upgrade(data: Upgrade, authorization: str = Header("")):
+    with closing(bot.connect()) as db, db:
+        user = identity(db,authorization)
+        item = db.execute("SELECT id FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
+        if not item or not db.execute("INSERT OR IGNORE INTO upgrades VALUES(?,?)",(item[0],secrets.choice(["Янтарь","Лазурь","Аметист","Изумруд"]))).rowcount:
+            raise HTTPException(409)
+        return {"serial":item[0]}

@@ -229,3 +229,28 @@ class DwelTest(unittest.TestCase):
             self.db.execute("UPDATE reservations SET expires=0")
         self.assertEqual(self.client.post("/register",json=data).status_code,403)
         self.assertEqual(self.client.post("/lookup",json={"number":choice["number"]}).json(),{"exists":False})
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    def test_edit_upgrade(self):
+        a,b=self.auth(10),self.auth(11)
+        body=dict(name="Анна",handle="anna",birthday="2000-01-01",bio="Привет")
+        self.assertEqual(self.client.post("/profile/edit",json=body,headers=a).status_code,200)
+        self.assertEqual(self.client.post("/profile/edit",json=body,headers=b).status_code,409)
+        self.assertNotIn("birthday", self.client.get("/profile",params={"number":self.number(10)},headers=b).json())
+        self.client.post("/admin/award",headers=a,json=dict(number=self.number(11),gift="Роза"))
+        for who,status in [(a,409),(b,200),(b,409)]:
+            self.assertEqual(self.client.post("/gifts/upgrade",headers=who,json=dict(gift="Роза")).status_code,status)
+        profile=self.client.get("/profile",headers=b).json()
+        self.assertEqual(profile["gifts"],[])
+        self.assertEqual(profile["collection"][0]["name"],"Роза")
+
+    def test_quote_privacy(self):
+        a,b,c=self.auth(10),self.auth(11),self.auth(12)
+        def send(h,n,**kw):
+            return self.client.post("/messages",headers=h,json=dict(number=self.number(n),body="hello",**kw))
+        send(a,11)
+        mid=self.client.get("/messages",headers=b).json()[0]["id"]
+        self.assertEqual(send(c,11,replyTo=mid).status_code,422)
+        self.assertEqual(send(b,12,replyTo=mid).status_code,422)
+        self.assertEqual(send(b,10,replyTo=mid).status_code,200)
+        self.assertEqual(self.client.get("/messages",headers=a).json()[-1]["excerpt"],"hello")

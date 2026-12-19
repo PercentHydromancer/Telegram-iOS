@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS approvals(ticket TEXT PRIMARY KEY, account TEXT, expi
 CREATE TABLE IF NOT EXISTS collectibles(serial BIGSERIAL PRIMARY KEY, account TEXT UNIQUE, animation TEXT);
 CREATE TABLE IF NOT EXISTS awards(id BIGSERIAL PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created BIGINT);
 CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
-CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
+CREATE TABLE IF NOT EXISTS details(account TEXT PRIMARY KEY, surname TEXT, bio TEXT, handle TEXT UNIQUE, birthday TEXT, accent TEXT, channel TEXT, automation TEXT);
+    CREATE TABLE IF NOT EXISTS upgrades(award BIGINT PRIMARY KEY, variant TEXT);
+    CREATE TABLE IF NOT EXISTS quotes(message BIGINT PRIMARY KEY, original BIGINT);
+    CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
 CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
 CREATE TABLE IF NOT EXISTS messages(id BIGSERIAL PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent BIGINT);
 CREATE TABLE IF NOT EXISTS photos(message BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, jpeg BYTEA NOT NULL);

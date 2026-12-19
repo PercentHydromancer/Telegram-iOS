@@ -31,12 +31,16 @@ def connect():
     CREATE TABLE IF NOT EXISTS awards(
       id INTEGER PRIMARY KEY, actor TEXT, account TEXT, stars INTEGER, gift TEXT, created INTEGER);
     CREATE INDEX IF NOT EXISTS awards_by_account ON awards(account);
+    CREATE TABLE IF NOT EXISTS details(account TEXT PRIMARY KEY, surname TEXT, bio TEXT, handle TEXT UNIQUE, birthday TEXT, accent TEXT, channel TEXT, automation TEXT);
+    CREATE TABLE IF NOT EXISTS upgrades(award BIGINT PRIMARY KEY, variant TEXT);
+    CREATE TABLE IF NOT EXISTS quotes(message BIGINT PRIMARY KEY, original BIGINT);
     CREATE TABLE IF NOT EXISTS spaces(address TEXT PRIMARY KEY, creator TEXT, reply TEXT);
     CREATE TABLE IF NOT EXISTS members(address TEXT, account TEXT, PRIMARY KEY(address,account));
     CREATE TABLE IF NOT EXISTS photos(
       message INTEGER PRIMARY KEY, jpeg BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS messages(
-      id INTEGER PRIMARY KEY, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
+      id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, recipient TEXT, body TEXT, sent INTEGER);
+    CREATE TRIGGER IF NOT EXISTS remove_quote AFTER DELETE ON messages BEGIN DELETE FROM quotes WHERE message=OLD.id OR original=OLD.id; END;
     CREATE TRIGGER IF NOT EXISTS remove_photo AFTER DELETE ON messages
     BEGIN DELETE FROM photos WHERE message=OLD.id; END;
     """)
