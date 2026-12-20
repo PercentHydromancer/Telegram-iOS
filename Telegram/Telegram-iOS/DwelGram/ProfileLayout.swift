@@ -96,10 +96,10 @@ struct DGPage<Bar:View,Content:View>:View {
                     Color.clear.preference(key:DGPin.self,value:proxy.frame(in:.named("profilePage")).minY < -145)
                 }.frame(height:0)
                 content()
-            }.padding(.horizontal,DGLayout.inset).padding(.top,16).padding(.bottom,32)
+            }.padding(.horizontal,DGLayout.inset).padding(.top,13).padding(.bottom,32)
         }.coordinateSpace(name:"profilePage")
         .onPreferenceChange(DGPin.self){next in
-            if pinned != next {withAnimation(.easeInOut(duration:0.16)){pinned=next}}
+            if pinned != next {withAnimation(.easeInOut(duration:0.18)){pinned=next}}
         }
         .background(DGLayout.gray.ignoresSafeArea())
         .overlay(alignment:.top){

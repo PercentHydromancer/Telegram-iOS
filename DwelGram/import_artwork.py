@@ -13,3 +13,7 @@ for key in ["IconAttachment","IconMicrophone","AccessoryIconStickers"]:
 for path in ["Chat List/PeerVerifiedIconBackground","Chat List/PeerVerifiedIconForeground","Chat List/ComposeIcon","Chat List/SearchIcon","Settings/QrButtonIcon","Settings/SetAvatar","Call List/CallIcon","Call List/NewCallListIcon"]:
     folder = root / (path+".imageset")
     subprocess.run(["pdftocairo","-png","-singlefile","-transp","-scale-to","90",*folder.glob("*.pdf"),dest/("DG"+path.split("/")[-1])],check=True)
+for path in ["Chat/Input/Accessory Panels/ReplyIcon","Chat/Input/Text/SendIcon"]:
+    folder = root / (path+".imageset")
+    subprocess.run(["pdftocairo","-png","-singlefile","-transp","-scale-to","90",*folder.glob("*.pdf"),dest/("DG"+path.split("/")[-1])],check=True)
+shutil.copyfile(next((root/"Chat List/PeerPinnedIcon.imageset").glob("*@3x.png")), dest/"DGPeerPinnedIcon.png")

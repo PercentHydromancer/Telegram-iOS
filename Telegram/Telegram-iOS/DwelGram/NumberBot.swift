@@ -95,6 +95,7 @@ struct ChatWallpaper: View {
     var body: some View {
         let dark=scheme == .dark
         ChatGradient(dark:dark,phase:phase)
+            .saturation(dark ? 1:1.26)
             .overlay {
                 if Self.patterns.indices.contains(wallpaper),let pattern=Self.patterns[wallpaper] {
                     GeometryReader { geo in

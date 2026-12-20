@@ -39,11 +39,12 @@ struct Calls:View {
     }
     var body:some View {
         List {
-            Button {choosing=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}}.disabled(sending)
+            Button {choosing=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}.foregroundColor(DGLayout.blue)}.disabled(sending).alignmentGuide(.listRowSeparatorLeading){_ in 44}
             if !problem.isEmpty {Text(problem).foregroundColor(.red)}
             Section {
                 ForEach(history) { letter in
                     let n=letter.address(for:user)
+                    HStack(spacing:4) {
                     Button {
                         guard let url=Self.room(letter.body) else{return}
                         Task { @MainActor in
@@ -61,10 +62,13 @@ struct Calls:View {
                                 Text(letter.sender==user ? "Исходящий" : missed(letter) ? "Пропущенный" : "Входящий").foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(Date(timeIntervalSince1970:Double(letter.sent)),style:.time).foregroundStyle(.secondary).font(.subheadline)
-                            Button {details=letter} label:{Image(systemName:"info.circle").font(.title2).frame(width:36,height:44)}.buttonStyle(.borderless).accessibilityLabel("О звонке")
-                        }
+                            Text(chatListTimestamp(letter.sent,now:Date())).foregroundStyle(.secondary).font(.subheadline)
+                        }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    Button {details=letter} label:{
+                        Image(systemName:"info.circle").font(.title2).foregroundColor(DGLayout.blue).frame(width:38,height:44)
+                    }.buttonStyle(.borderless).accessibilityLabel("О звонке")
+                    }.alignmentGuide(.listRowSeparatorLeading){_ in 72}
                 }.onDelete { offsets in
                     let rows=history
                     for i in offsets {hidden += key(rows[i])}

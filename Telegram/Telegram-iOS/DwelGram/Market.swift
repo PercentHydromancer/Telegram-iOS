@@ -84,13 +84,17 @@ struct Market:View {
             }
         } catch {issue=error.localizedDescription}
     }
+    private var collectionSales:[Sale] {
+        (sales ?? []).filter{model.isEmpty || $0.name==model}
+    }
     var visibleSales:[Sale] {
-        let items=(sales ?? []).filter{item in
-            if !model.isEmpty && item.name != model && item.model != model {return false}
+        let items=collectionSales.filter{item in
             if !trait.isEmpty && item.model != trait {return false}
             if !background.isEmpty && item.variant != background {return false}
             if !pattern.isEmpty && item.pattern != pattern {return false}
-            return search.isEmpty || item.name.localizedCaseInsensitiveContains(search) || item.seller.localizedCaseInsensitiveContains(search) || String(item.serial)==search
+            let serial=search.filter{$0.isNumber}
+            return search.isEmpty || item.name.localizedCaseInsensitiveContains(search) || item.seller.localizedCaseInsensitiveContains(search)
+                || item.model.localizedCaseInsensitiveContains(search) || String(item.serial)==serial
         }
         return ascending ? items:Array(items.reversed())
     }
@@ -111,10 +115,11 @@ struct Market:View {
         ScrollView(.horizontal,showsIndicators:false) {
             HStack(spacing:7) {
                 Button {ascending.toggle()} label:{Label("Цена",systemImage:ascending ? "arrow.up":"arrow.down").frame(height:36).padding(.horizontal,12).floatingCapsule()}.foregroundStyle(.primary)
-                filter("Модель",Array(Set((sales ?? []).map{$0.model})).sorted(),$trait)
-                filter("Фон",GiftCatalog.shared.colors.keys.sorted(),$background)
-                filter("Узор",Array(Set((sales ?? []).map{$0.pattern})).sorted(),$pattern)
+                filter("Модель",Array(Set(collectionSales.map{$0.model})).sorted(),$trait)
+                filter("Фон",Array(Set(collectionSales.map{$0.variant})).sorted(),$background)
+                filter("Узор",Array(Set(collectionSales.map{$0.pattern})).sorted(),$pattern)
             }.font(.subheadline.weight(.medium)).buttonStyle(.plain).padding(.vertical,5)
+                .frame(minWidth:max(0,UIScreen.main.bounds.width-32),alignment:.center)
         }
     }
     @ViewBuilder private func grid(_ rows:[Sale])->some View {
@@ -135,7 +140,11 @@ struct Market:View {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
                 ForEach(available){gift in
                     Button {selected=gift.route} label:{GiftArtwork(sale:gift,large:false).clipShape(RoundedRectangle(cornerRadius:18))}
-                    .buttonStyle(.plain).accessibilityLabel(gift.name+" номер "+String(gift.serial))
+                    .buttonStyle(DGPressStyle()).accessibilityLabel(gift.name+" номер "+String(gift.serial))
+                    .contextMenu {
+                        Button {UIPasteboard.general.string=gift.route.url.absoluteString} label:{Label("Скопировать ссылку",systemImage:"link")}
+                        ShareLink(item:gift.route.url){Label("Поделиться",systemImage:"square.and.arrow.up")}
+                    } preview:{GiftArtwork(sale:gift,large:true).frame(width:314)}
                 }
             }
         }
@@ -174,17 +183,21 @@ struct Market:View {
                             Text(String(gift.price)).font(.caption.bold())
                         }.foregroundColor(.orange).padding(.horizontal,12).frame(height:30).background(Color.orange.opacity(0.13),in:Capsule())
                     }.frame(maxWidth:.infinity,minHeight:154).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:16))
-                }.buttonStyle(.plain).disabled(userNumber.isEmpty && recipient==nil).accessibilityLabel(gift.name)
+                }.buttonStyle(DGPressStyle()).disabled(userNumber.isEmpty && recipient==nil).accessibilityLabel(gift.name)
             }
         }
         .overlay {if regular.isEmpty {Text("Ничего не найдено").padding().foregroundStyle(.secondary)}}
+    }
+    static func offers(_ count:Int)->String {
+        let suffix=(11...14).contains(count%100) ? "предложений":count%10==1 ? "предложение":(2...4).contains(count%10) ? "предложения":"предложений"
+        return count.formatted()+" "+suffix
     }
     private var marketTitle:some View {
         let title: String = model.isEmpty ? "Все NFT":model
         return VStack(spacing:1) {
             Text(title).font(.headline)
             if showingBase {Text("Подарков "+String(regular.count)).font(.footnote).foregroundStyle(.secondary)} else if sales != nil {
-                Text("Предложений " + String(visibleSales.count))
+                Text(Self.offers(visibleSales.count))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

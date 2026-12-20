@@ -89,6 +89,9 @@ struct GiftCheckout:View {
     @State private var me:DwelProfile?
     @State private var method=0
     @State private var paying=false
+    @State private var confirming=false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     @State private var notice=""
     @State private var result:PurchasedGift?
     private var price:Int {method==0 ? Gram.quote(gift.price):gift.price}
@@ -111,7 +114,7 @@ struct GiftCheckout:View {
                 let body=["number":recipient,"gift":gift.name,"receipt":receipt]
                 let data=try await api(method==0 ? "gifts/buy-gram":"gifts/buy",body)
                 let value=try JSONDecoder().decode(PurchasedGift.self,from:data)
-                withAnimation(.spring(response:0.36,dampingFraction:0.8)){result=value}
+                withAnimation(reduce || !motion ? nil:.spring(response:0.36,dampingFraction:0.8)){result=value}
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {notice=error.localizedDescription;await fetch()}
         }
@@ -126,16 +129,29 @@ struct GiftCheckout:View {
                 Text(method==0 ? Gram.label(me?.gramCents):me?.stars?.formatted() ?? "—").bold()
             }.padding(.horizontal,16).frame(height:52).background(DGLayout.surface,in:Capsule())
             if me==nil {Button("Обновить баланс"){Task{await fetch()}}}
-            Button(action:confirm) {
-                Text("Купить за "+displayPrice).font(.headline).frame(maxWidth:.infinity,minHeight:52)
+            Button {
+                if available<price {confirm()} else {confirming=true}
+            } label:{
+                HStack(spacing:5){
+                    Text("Купить за")
+                    bundledArt(method==0 ? "DGGram":"DGOriginalBalanceStar").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20)
+                    Text(method==0 ? Gram.label(price):price.formatted())
+                }.font(.headline).frame(maxWidth:.infinity,minHeight:52)
                     .background(DGLayout.blue,in:Capsule()).foregroundColor(.white)
-            }.disabled(me==nil)
+            }.disabled(me==nil).buttonStyle(DGPressStyle())
+                .alert("Купить подарок?",isPresented:$confirming){
+                    Button("Купить за "+displayPrice){confirm()}
+                    Button("Отмена",role:.cancel){}
+                } message:{
+                    Text(gift.name+" · "+(recipient==me?.number ? "Для себя":displayPhone(recipient)))
+                }
         }.padding(.horizontal,16)
     }
     var body:some View {
         ScrollView {
             VStack(spacing:12){
                 GiftIcon(name:gift.name,side:148)
+                    .background{StarScene(avatarOnly:true).frame(width:390,height:220).allowsHitTesting(false)}
                 if let result {
                     Text(gift.name+" #"+String(result.serial)).font(.title2.bold())
                     Text(recipient==me?.number ? "Подарок в «Избранном»":"Подарок отправлен в чат").foregroundStyle(.secondary)
@@ -149,11 +165,11 @@ struct GiftCheckout:View {
                 }
             }.padding(.vertical,24).frame(maxWidth:.infinity)
         }.background(DGLayout.gray)
-        .overlay(alignment:.topTrailing){GlassControl(system:"xmark",label:"Закрыть"){dismiss()}.padding(14)}
+        .overlay(alignment:.topLeading){GlassControl(system:"xmark",label:"Закрыть"){dismiss()}.padding(14)}
         .disabled(paying).interactiveDismissDisabled(paying).overlay{if paying {ProgressView().padding().background(.regularMaterial,in:Capsule())}}
         .task{await fetch()}
         .alert(notice,isPresented:Binding(get:{!notice.isEmpty},set:{if !$0 {notice=""}})){Button("ОК",role:.cancel){}}
-        .presentationDetents([.height(532),.large])
+        .presentationDetents([.height(498),.large]).dgSheet()
     }
 }
 

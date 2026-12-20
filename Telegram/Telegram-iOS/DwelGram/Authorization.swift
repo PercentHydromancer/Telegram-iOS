@@ -63,10 +63,12 @@ struct AuthorizationFlow: View {
         }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     private func go(_ step: Int) {
 
         error = ""
-        withAnimation(.easeInOut(duration: 0.23)) { page = step }
+        withAnimation(reduce || !motion ? nil:.easeInOut(duration: 0.23)) { page = step }
     }
 
     private var phone: some View {
@@ -85,7 +87,7 @@ struct AuthorizationFlow: View {
             }
             Divider()
             HStack(spacing: 15) {
-                Text(prefix).frame(width: 56)
+                Text(prefix).frame(width: 56).monospacedDigit()
                 Divider().frame(height: 28)
                     TextField("Номер",text:Binding(get:{groupedDigits(digits)},set:{raw in
                             var value = raw.filter { $0.isASCII && $0.isNumber }
@@ -95,7 +97,7 @@ struct AuthorizationFlow: View {
                                 value = String(value.suffix(8))
                             }
                             digits = String(value.prefix(8))
-                        })).keyboardType(.numberPad)
+                        })).keyboardType(.numberPad).monospacedDigit().accessibilityLabel("Номер DwelGram")
             }.padding(.horizontal, 16).frame(height: 56)
         }
         .font(.system(size: 20))
@@ -194,6 +196,7 @@ struct AuthorizationFlow: View {
                             .frame(maxWidth:44,minHeight:54)
                             .background(DGLayout.gray,in:RoundedRectangle(cornerRadius:13))
                             .overlay(RoundedRectangle(cornerRadius:13).stroke(code.count==i ? DGLayout.blue:Color.clear,lineWidth:2))
+                            .animation(reduce || !motion ? nil:.easeOut(duration:0.12),value:code.count)
                     }
                 }.accessibilityHidden(true)
                 TextField("",text:Binding(get:{code},set:{raw in
@@ -234,7 +237,7 @@ struct AuthorizationFlow: View {
                 ScrollView {
                     VStack(spacing:18){
                         DwelMotion(name:page==1 ? "IntroPhone":"IntroPassword")
-                            .id(page).frame(width:96,height:96).clipped()
+                            .id(page).frame(width:96,height:96).clipped().transition(.scale(scale:0.89).combined(with:.opacity))
                         Text(page==1 ? "Ваш номер":page==2 ? displayPhone(number):registering ? "Ваше имя":"Вход")
                             .font(.system(size:28,weight:.bold))
                         Text(instructions).multilineTextAlignment(.center).frame(maxWidth:300)

@@ -41,6 +41,12 @@ extension Sale {
 }
 
 enum VariantDownloads {
+    static let images:NSCache<NSURL,UIImage> = {
+        let cache=NSCache<NSURL,UIImage>()
+        cache.totalCostLimit=24*1024*1024
+        cache.countLimit=100
+        return cache
+    }()
     static let session:URLSession = {
         let configuration=URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage=nil
@@ -63,11 +69,14 @@ enum VariantDownloads {
         return try JSONDecoder().decode(Lottie.Animation.self,from:bytes)
     }
     static func image(_ url:URL) async throws->UIImage {
+        if let cached=images.object(forKey:url as NSURL){return cached}
         let bytes=try await get(url)
         let options=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:400] as CFDictionary
         guard let source=CGImageSourceCreateWithData(bytes as CFData,nil),
               let thumb=CGImageSourceCreateThumbnailAtIndex(source,0,options) else{throw URLError(.cannotDecodeContentData)}
-        return UIImage(cgImage:thumb)
+        let result=UIImage(cgImage:thumb)
+        images.setObject(result,forKey:url as NSURL,cost:thumb.bytesPerRow * thumb.height)
+        return result
     }
 }
 
@@ -108,6 +117,9 @@ struct VariantImage:View {
             else {ProgressView()}
         }.task(id:name+String(moving)+String(pattern)+gift.key){
             movie=nil;bitmap=nil;failed=false
+            if moving,let still=GiftVariantIndex.media(gift.name,name) {
+                bitmap=VariantDownloads.images.object(forKey:still as NSURL)
+            }
             if moving,let url=GiftVariantIndex.media(gift.name,name,animation:true),
                let value=try? await VariantDownloads.loadMotion(url),!Task.isCancelled {
                 movie=value;return

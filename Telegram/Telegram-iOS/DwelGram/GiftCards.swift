@@ -1,5 +1,16 @@
 import SwiftUI
 
+@available(iOS 16.0,*)
+extension View {
+    @ViewBuilder func dgSheet()->some View {
+        if #available(iOS 16.4,*) {
+            self.presentationCornerRadius(40).presentationDragIndicator(.hidden)
+        } else {
+            self.presentationDragIndicator(.hidden)
+        }
+    }
+}
+
 struct GiftRoute:Identifiable,Decodable {
     let code:String
     var id:String {code}
@@ -59,15 +70,23 @@ struct GiftArtwork:View {
             VStack(spacing:4) {
                 EditionArt(sale:sale,side:large ? 144:88,moving:large)
                 if large {
-                    Text(sale.name+" #"+sale.displayID).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                    (Text(sale.name).font(.system(size:20,weight:.bold)) + Text(" #"+sale.displayID).font(.system(size:15,weight:.semibold)).foregroundColor(Color(dgRGB:sale.palette[3])))
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,16)
                     Text(sale.variant=="Обычный" ? "Неулучшенный подарок":sale.model).font(.subheadline).foregroundStyle(.white.opacity(0.8))
                 } else {
-                    HStack(spacing:4){bundledArt("DGOriginalBalanceStar").renderingMode(.template).resizable().frame(width:16,height:16);Text(sale.price.formatted()).font(.system(size:12,weight:.semibold))}.padding(.horizontal,10).padding(.vertical,5).background(.black.opacity(0.2),in:Capsule())
+                    HStack(spacing:4){
+                        bundledArt("DGOriginalBalanceStar").renderingMode(.template).resizable().frame(width:16,height:16)
+                        Text(sale.price.formatted()).font(.system(size:12,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.68)
+                    }.padding(.horizontal,11).frame(height:30).background(Color(dgRGB:sale.palette[2]).opacity(0.85),in:Capsule())
                 }
             }.foregroundColor(.white)
             if !large {
                 if sale.gramPrice != nil {
-                    VStack{HStack{Gram.icon(22).padding(4).background(.white.opacity(0.9),in:Circle());Spacer()};Spacer()}.padding(6)
+                    VStack{HStack{
+                        bundledArt("DGGram").renderingMode(.template).resizable().scaledToFit().frame(width:17,height:17).foregroundColor(.white)
+                            .frame(width:24,height:24).background(Color(dgRGB:sale.palette[2]),in:Circle())
+                        Spacer()
+                    };Spacer()}.padding(5)
                 }
                 CornerRibbon(text:"#"+String(sale.serial),color:Color(dgRGB:sale.palette[2]))
 
@@ -87,6 +106,7 @@ struct GiftDetail:View {
     @State private var notice=""
     @State private var upgrading=false
     @State private var buying=false
+    @State private var currency=false
     @State private var useGram=false
     @State private var reveal=false
     @State private var pulse=false
@@ -115,7 +135,7 @@ struct GiftDetail:View {
                 if path=="gifts/upgrade" {
                     if !reduced && motion {
                         withAnimation(.easeInOut(duration:0.18)){reveal=true}
-                        try? await Task.sleep(nanoseconds:850_000_000)
+                        try? await Task.sleep(nanoseconds:1_000_000_000)
                     }
                     await load()
                     withAnimation(reduced || !motion ? nil:.spring(response:0.42,dampingFraction:0.67)) {
@@ -129,7 +149,7 @@ struct GiftDetail:View {
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         withAnimation(reduced || !motion ? nil:.spring()){pulse=true}
                     }
-                    notice=success
+                    if !path.hasPrefix("market/buy") {notice=success}
                 }
             } catch {notice=error.localizedDescription}
         }
@@ -148,13 +168,13 @@ struct GiftDetail:View {
     private func attributes(_ gift:Sale)->some View {
             VStack(spacing:0) {
                 cell("Владелец",gift.mine ? "Вы" : gift.seller)
-                Divider();cell("Тип",gift.variant=="Обычный" ? "Неулучшенный":"Коллекционный")
+                if gift.variant=="Обычный" {Divider();cell("Тип","Неулучшенный")}
                 if gift.variant != "Обычный" {
                     Divider();cell("Модель",gift.model,gift.modelRate)
                     if gift.pattern != "—" {Divider();cell("Узор",gift.pattern,gift.symbolRate)}
                     Divider();cell("Фон",gift.variant)
                 }
-                if let count=gift.issued {Divider();cell("Выпущено",count.formatted())}
+                if let count=gift.issued {Divider();cell("Наличие",count.formatted()+" выпущено")}
                 Divider();cell("Цена",priceLabel(gift))
             }.clipShape(RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Color.secondary.opacity(0.3))).padding(.horizontal)
     }
@@ -169,22 +189,36 @@ struct GiftDetail:View {
         return gift.name+" #"+gift.displayID+" · "+cost+target
     }
     private func actionButtons(_ gift:Sale)->some View {
-        VStack(spacing:12) {
+        VStack(spacing:5) {
             if gift.price>0 {
                 if let cents=gift.gramPrice,!gift.mine {
-                    Button {useGram=true;buying=true} label:{
-                        HStack(spacing:6){
-                            Text("Купить за")
-                            Gram.icon(21).background(.white,in:Circle())
-                            Text(Gram.label(cents))
-                        }.font(.headline).frame(maxWidth:.infinity,minHeight:52).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
-                    }.buttonStyle(.plain).padding(.horizontal)
+                    Button {currency=true} label:{
+                        VStack(spacing:1) {
+                            HStack(spacing:4){
+                                Text("Купить за")
+                                bundledArt("DGGram").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20)
+                                Text(Gram.label(cents))
+                            }.font(.headline)
+                            HStack(spacing:3) {
+                                Text("Или за")
+                                bundledArt("DGOriginalBalanceStar").renderingMode(.template).resizable().frame(width:13,height:13)
+                                Text(gift.price.formatted())
+                            }.font(.caption.weight(.medium)).opacity(0.84)
+                        }.frame(maxWidth:.infinity,minHeight:52).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
+                    }.buttonStyle(DGPressStyle()).padding(.horizontal,30)
+                        .confirmationDialog("Способ оплаты",isPresented:$currency,titleVisibility:.visible) {
+                            Button(Gram.label(cents)+" GRAM"){useGram=true;buying=true}
+                            Button(gift.price.formatted()+" ⭐"){useGram=false;buying=true}
+                            Button("Отмена",role:.cancel){}
+                        }
+                } else {
+                    Button {useGram=false;buying=true} label:{
+                        Text(gift.mine ? "Снять с продажи":"Купить за "+gift.price.formatted()+" ⭐")
+                            .font(.headline).frame(maxWidth:.infinity,minHeight:52)
+                            .foregroundStyle(.white).background(DGLayout.blue,in:Capsule())
+                    }.buttonStyle(DGPressStyle()).padding(.horizontal,30)
                 }
-                Button {useGram=false;buying=true} label:{
-                    Text(gift.mine ? "Снять с продажи":"Купить за "+String(gift.price)+" ⭐").font(.headline).frame(maxWidth:.infinity,minHeight:44)
-                }.buttonStyle(.plain).foregroundColor(gift.gramPrice==nil || gift.mine ? .white:DGLayout.blue)
-                .background(gift.gramPrice==nil || gift.mine ? DGLayout.blue:DGLayout.gray,in:Capsule()).padding(.horizontal)
-                if !gift.mine {Button("Предложить свою цену"){bidding=true}}
+                if !gift.mine {Button("Предложить свою цену"){bidding=true}.frame(minHeight:32)}
             } else if gift.mine && gift.variant != "Обычный" {
                 SellEdition(serial:gift.serial,api:api,onListed:{await load()})
             } else if gift.mine {
@@ -239,14 +273,18 @@ struct GiftDetail:View {
         VStack(spacing:16) {
             GiftArtwork(sale:gift,large:true)
                 .id(gift.variant)
-                .scaleEffect(reveal ? 0.79:1)
-                .opacity(reveal ? 0.18:1)
+                .transition(.asymmetric(insertion:.scale(scale:0.87).combined(with:.opacity),removal:.opacity))
+                .overlay {
+                    if upgraded || pulse {StarScene(avatarOnly:true).frame(height:232).allowsHitTesting(false)}
+                }
                 .overlay {
                     if reveal {
                         VStack(spacing:6) {
-                            DwelMotion(name:"GiftUpgrade").frame(width:86,height:86).background(DGLayout.blue,in:Circle())
+                            DwelMotion(name:"GiftUpgrade").frame(width:75,height:75).background(DGLayout.blue,in:Circle())
+                                .shadow(color:DGLayout.blue.opacity(0.35),radius:18)
                             Text("Улучшаем подарок…").font(.headline)
-                        }.transition(.scale.combined(with:.opacity))
+                        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.ultraThinMaterial)
+                            .transition(.scale(scale:0.92).combined(with:.opacity))
                     }
                 }
             if upgraded || pulse {
@@ -254,7 +292,7 @@ struct GiftDetail:View {
                     .foregroundColor(.green).font(.headline).transition(.scale.combined(with:.opacity))
             }
             attributes(gift)
-            actions(gift)
+            if gift.price==0 {actions(gift)}
             if gift.mine && gift.variant=="Обычный" {
                 GiftSend(gift:gift.name,serial:nil){ fields in
                     var copy=fields
@@ -280,9 +318,15 @@ struct GiftDetail:View {
                 Spacer()
                 if sale != nil {shareBar}
             }.padding()
-        }.disabled(busy).interactiveDismissDisabled(busy).task{await load()}.refreshable{if !busy{await load()}}
+        }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            if let sale,sale.price>0 {
+                actions(sale).padding(.vertical,5).frame(maxWidth:.infinity).background(.regularMaterial)
+            }
+        }
+        .disabled(busy).interactiveDismissDisabled(busy).task{await load()}.refreshable{if !busy{await load()}}
         .alert(notice,isPresented:Binding(get:{!notice.isEmpty},set:{if !$0 {if sale==nil {dismiss()};notice=""}})){Button("ОК",role:.cancel){}}
-        .presentationDetents([.height(sale?.gramPrice == nil ? 635:718),.large])
+        .presentationDetents([.height(sale?.variant=="Обычный" ? 525:622),.large]).dgSheet()
         .sheet(isPresented:$catalog){if let gift=sale?.item {NavigationStack{
             VariantGallery(gift:gift).toolbar{ToolbarItem(placement:.cancellationAction){Button("Закрыть"){catalog=false}}}
         }}}

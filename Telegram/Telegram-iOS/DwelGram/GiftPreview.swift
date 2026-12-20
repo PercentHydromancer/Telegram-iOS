@@ -17,6 +17,7 @@ struct GiftPreview: View {
     }
     let mode:String
     let sample=String(repeating:"0",count:32)
+    @State private var presenting=false
     func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
         if path=="gram" {return Data(#"{"opening":1000,"cents":1000,"entries":[]}"#.utf8)}
         if path=="botfather/list" {return Data("[]".utf8)}
@@ -49,18 +50,22 @@ struct GiftPreview: View {
         NavigationStack {
             switch mode {
             case "-DwelSamplegram":GramWallet(api:data)
-            case "-DwelSamplecheckout":
-                if let gift=StoreGift.byName["Ginger Cookie"] {
-                    GiftCheckout(gift:gift,recipient:"+88800000001",api:data,receipt:UUID().uuidString,purchased:{_ in})
-                }
-            case "-DwelSampleupgrade":GiftDetail(route:GiftRoute(code:sample),api:data)
+            case "-DwelSamplecheckout","-DwelSampleupgrade","-DwelSamplegift":
+                Market(api:data)
+                    .onAppear{presenting=true}
+                    .sheet(isPresented:$presenting) {
+                        if mode=="-DwelSamplecheckout",let gift=StoreGift.byName["Ginger Cookie"] {
+                            GiftCheckout(gift:gift,recipient:"+88800000001",api:data,receipt:UUID().uuidString,purchased:{_ in})
+                        } else {
+                            GiftDetail(route:GiftRoute(code:sample),api:data)
+                        }
+                    }
             case "-DwelSamplefather":
                 BotFather(request:data,chat:{_ in AnyView(EmptyView())},owner:"preview")
             case "-DwelSamplevariants":
                 if let gift=StoreGift.byName["Happy Brownie"] {VariantGallery(gift:gift)}
             case "-DwelSamplestars":StarWallet(api:data)
             case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:Self.samplePhoto)
-            case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
             case "-DwelSamplemini","-DwelSampleconfirm":
                 MiniBrowser(url:URL(string:"https://dwelgram-mobile-api.onrender.com/mini")!,bot:"@examplebot",api:data,reload:{})
             case "-DwelSampletransfer":

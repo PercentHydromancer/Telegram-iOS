@@ -9,6 +9,8 @@ extension View {
         } else {self.background(.regularMaterial,in:Capsule())}
         #else
         self.background(.regularMaterial,in:Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.55),lineWidth:0.6))
+            .shadow(color:.black.opacity(0.08),radius:14,y:4)
         #endif
     }
 }
@@ -23,7 +25,18 @@ struct RichMessage:View {
               url.user==nil,url.password==nil,!value.contains("\n") else{return nil}
         return url
     }
+    private static let links=try? NSDataDetector(types:NSTextCheckingResult.CheckingType.link.rawValue)
     private func render(_ value:String)->Text {
+        if value.contains("https://") {
+            var line=AttributedString(value)
+            for match in Self.links?.matches(in:value,range:NSRange(value.startIndex...,in:value)) ?? [] {
+                guard let range=Range(match.range,in:value),let link=Self.safe(String(value[range])),
+                    let lower=AttributedString.Index(range.lowerBound,within:line),
+                    let upper=AttributedString.Index(range.upperBound,within:line) else {continue}
+                line[lower..<upper].link=link
+            }
+            return Text(line)
+        }
         guard var text=try? AttributedString(markdown:value,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else{return Text(verbatim:value)}
         if text.runs.contains(where:{$0.link != nil}) {return Text(verbatim:value)}
         text.link=nil
@@ -44,7 +57,11 @@ struct RichMessage:View {
                     }.buttonStyle(.plain)
                 } else {render(line)}
             }
-        }.confirmationDialog("Открыть сайт?",isPresented:Binding(get:{destination != nil},set:{if !$0 {destination=nil}}),titleVisibility:.visible,presenting:destination){url in
+        }.environment(\.openURL,OpenURLAction {url in
+            guard let safe=Self.safe(url.absoluteString) else{return .discarded}
+            destination=safe
+            return .handled
+        }).confirmationDialog("Открыть сайт?",isPresented:Binding(get:{destination != nil},set:{if !$0 {destination=nil}}),titleVisibility:.visible,presenting:destination){url in
             Button("Открыть"){openURL(url)}
         } message:{url in Text(verbatim:url.absoluteString)}
     }
@@ -86,6 +103,6 @@ struct DayMarker:View {
         let date=Date(timeIntervalSince1970:Double(seconds))
         return Text(Calendar.current.isDateInToday(date) ? "Сегодня" : date.formatted(.dateTime.day().month(.wide)))
             .font(.system(size:13,weight:.medium)).foregroundStyle(.white)
-            .padding(.horizontal,9).padding(.vertical,4).background(.black.opacity(0.38),in:Capsule()).padding(.vertical,6)
+            .padding(.horizontal,9).padding(.vertical,4).background(.black.opacity(0.58),in:Capsule()).padding(.vertical,6)
     }
 }

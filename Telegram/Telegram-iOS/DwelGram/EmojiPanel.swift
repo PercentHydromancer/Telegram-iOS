@@ -25,7 +25,13 @@ struct EmojiPanel:View {
     let owner:String
     let custom:(Data)->Void
     let sendSticker:(String)->Void
+    #if targetEnvironment(simulator)
+    @State private var tab=ProcessInfo.processInfo.arguments.contains("-DwelEmoji") ? 8:0
+    #else
     @State private var tab=0
+    #endif
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     #if targetEnvironment(simulator)
     @State private var stickers=ProcessInfo.processInfo.arguments.contains("-DwelStickers")
     #else
@@ -56,6 +62,16 @@ struct EmojiPanel:View {
                 }
             }.id(tab)}
             DGChoice(titles:["Эмодзи","Стикеры"],index:Binding(get:{stickers ? 1:0},set:{stickers=$0==1}),filled:false)
+                .frame(maxWidth:.infinity)
+                .overlay(alignment:.trailing){
+                    if !stickers {
+                        Button {if !draft.isEmpty {draft.removeLast()}} label:{
+                            Image(systemName:"delete.left").font(.title3).frame(width:42,height:40)
+                        }.accessibilityLabel("Стереть символ").disabled(draft.isEmpty)
+                    }
+                }
         }.padding(9).frame(height:302).background(.regularMaterial)
+            .animation(reduce || !motion ? nil:.easeInOut(duration:0.19),value:stickers)
+            .transition(.move(edge:.bottom).combined(with:.opacity))
     }
 }

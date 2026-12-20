@@ -21,6 +21,7 @@ struct TabStrip:View {
                             selected=i
                             active=reduce || !motion ? nil : i
                         }
+                        UISelectionFeedbackGenerator().selectionChanged()
                     }
                 } label:{
                     VStack(spacing:2) {
@@ -38,8 +39,8 @@ struct TabStrip:View {
                                 Text(String(unread)).font(.system(size:12,weight:.medium)).foregroundStyle(.white).padding(.horizontal,5).frame(minWidth:19,minHeight:19).background(Color.red,in:Capsule()).offset(x:15,y:-5)
                             }
                         }
-                        Text(names[i]).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
-                    }.foregroundColor(selected==i ? .blue : .primary)
+                        Text(names[i]).font(.system(size:10.5,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                    }.foregroundColor(selected==i ? DGLayout.blue : .primary)
                         .frame(maxWidth:.infinity).frame(height:54)
                         .background {
                             if selected==i {
@@ -51,7 +52,7 @@ struct TabStrip:View {
         }.padding(4).floatingCapsule()
             .overlay(Capsule().stroke(.white.opacity(0.65),lineWidth:0.7))
             .shadow(color:.black.opacity(0.09),radius:14,y:4)
-            .padding(.horizontal,20).padding(.bottom,3)
+            .padding(.horizontal,20).padding(.bottom,-6)
             .task(id:active) {
                 guard active != nil else{return}
                 do {try await Task.sleep(nanoseconds:570000000); active=nil} catch {}

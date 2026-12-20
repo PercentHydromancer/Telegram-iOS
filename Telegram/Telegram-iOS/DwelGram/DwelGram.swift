@@ -29,7 +29,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
-                ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),lastSeen:Int(Date().timeIntervalSince1970)-2220,fetch:{ _ in
+                ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),lastSeen:Int(Date().timeIntervalSince1970)-2220,otherUnread:4,fetch:{ _ in
                     ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!", "Уже на месте", "Иду к мосту", "Я у фонтана", "Вижу тебя!"].enumerated().map { index, text in
                         Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
@@ -126,11 +126,13 @@ struct ProfileCard: View {
                         NavigationLink {Market(api:api)} label:{DGLine("Все NFT","Gift",divider:false)}.buttonStyle(.plain)
                     }
                     VStack(spacing:14){
-                    if (profile.gifts ?? []).isEmpty && (profile.collection ?? []).isEmpty && profile.serial==nil {
+                    if (profile.gifts ?? []).isEmpty && (profile.ordinary ?? []).isEmpty && (profile.collection ?? []).isEmpty && profile.serial==nil {
                         Text("Подарков пока нет").foregroundStyle(.secondary)
                     }
-                if let stars = profile.stars {
-                    HStack {bundledArt("DGOriginalBalanceStar").resizable().scaledToFit().frame(width:25,height:25);Text("Мои звёзды");Spacer();Text(String(stars))}
+                if let stars=profile.stars {
+                    DGCard {
+                        NavigationLink {StarWallet(api:api)} label:{DGLine("Мои звёзды","Stars",stars.formatted(),divider:false)}.buttonStyle(.plain)
+                    }
                 }
                 if let owned=profile.ordinary, !owned.isEmpty {
                     Text("Неулучшенные").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
@@ -168,7 +170,7 @@ struct ProfileCard: View {
                         }
                     }
                 }
-                if let editions=profile.collection {
+                if let editions=profile.collection,!editions.isEmpty {
                     Text("Улучшенные").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                         ForEach(editions) { edition in
@@ -328,6 +330,18 @@ struct Messenger: View {
     @State private var peer = ""
     @State private var search = ""
     @State private var letters: [Letter] = []
+    @State private var inbox=[Letter]()
+    private var counters:[String:DialogCounter] {
+        DialogCounter.snapshot(letters,inbox:inbox,seen:seen,user:number)
+    }
+    private func updateCounters(_ items:[Letter]) async {
+        let session=token
+        guard items.contains(where:{$0.sender != number}),
+              let data=try? await request("messages"),session==token,!Task.isCancelled,
+              items==letters,let page=try? JSONDecoder().decode([Letter].self,from:data)
+        else {return}
+        if inbox != page {inbox=page}
+    }
 
     @State private var busy = false
     @State private var error = ""
@@ -410,7 +424,7 @@ struct Messenger: View {
         resolved=nil;showResolved=false
         tab = 0; composing = false; archive = false
         stats = nil
-        token = ""; letters = []; search = ""; peer = ""; number = ""
+        token = ""; letters = []; inbox = []; search = ""; peer = ""; number = ""
         password = ""; confirmPassword = ""; issued = false; registering = false; error = ""
     }
 
@@ -425,12 +439,18 @@ struct Messenger: View {
     }
 
     func refresh() async throws {
+        let session=token
         let data = try await request("dialogs")
-        letters = try JSONDecoder().decode([Letter].self, from: data)
+        guard session==token,!Task.isCancelled else{return}
+        let items=try JSONDecoder().decode([Letter].self, from: data)
+        if items != letters || inbox.isEmpty {
+            letters=items
+            Task { await updateCounters(items) }
+        }
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.address(for:number)==address && $0.verified==true}, warning:letters.first{$0.address(for:number)==address}?.warning ?? peers[address]?.warning, lastSeen:peers[address]?.lastSeen, fetch: { before in
+        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.address(for:number)==address && $0.verified==true}, warning:letters.first{$0.address(for:number)==address}?.warning ?? peers[address]?.warning, lastSeen:peers[address]?.lastSeen, otherUnread:counters.keys.filter{$0 != address}.count, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             let page=try JSONDecoder().decode([Letter].self,from:data)
             if let last=page.last,before==nil,!Task.isCancelled {markRead(address,last.id)}
@@ -448,8 +468,11 @@ struct Messenger: View {
     }
 
     var matching: [Letter] {
-        letters.filter { search.isEmpty || (peers[$0.address(for:number)]?.display.localizedCaseInsensitiveContains(search) ?? false) || (contacts[$0.address(for:number)]?.localizedCaseInsensitiveContains(search) ?? false) || $0.address(for: number).localizedCaseInsensitiveContains(search)
-            || $0.body.localizedCaseInsensitiveContains(search) }
+        guard !search.isEmpty else {return letters}
+        let names=contacts
+        return letters.filter { (peers[$0.address(for:number)]?.display.localizedCaseInsensitiveContains(search) ?? false) || (names[$0.address(for:number)]?.localizedCaseInsensitiveContains(search) ?? false) || $0.address(for: number).localizedCaseInsensitiveContains(search)
+            || $0.body.localizedCaseInsensitiveContains(search)
+            || ("@"+($0.alias ?? peers[$0.address(for:number)]?.handle ?? "")).localizedCaseInsensitiveContains(search) }
     }
 
     @State private var tab = 0
@@ -488,13 +511,11 @@ struct Messenger: View {
     @State private var managingBots=false
     @AppStorage("dwelReadThrough") private var seenData=Data()
     private var seen:[String:Int]{(try? JSONDecoder().decode([String:Int].self,from:seenData)) ?? [:]}
-    private func unread(_ letter:Letter)->Bool {
-        letter.sender != number && letter.id>(seen[number+"|"+letter.address(for:number)] ?? -1)
-    }
     private func markRead(_ address:String,_ id:Int){
         var map=seen
+        guard id>(map[number+"|"+address] ?? -1) else{return}
         map[number+"|"+address]=max(id,map[number+"|"+address] ?? -1)
-        if seen != map,let data=try? JSONEncoder().encode(map){seenData=data}
+        if let data=try? JSONEncoder().encode(map){seenData=data}
     }
     private func showSetting(_ name:String)->Bool {
         !settingsSearch || settingText.isEmpty || name.localizedCaseInsensitiveContains(settingText)
@@ -637,6 +658,8 @@ struct Messenger: View {
                     if let me {ZoomPortrait(diameter:100,person:me)}
                     HStack {
                         Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold)).lineLimit(2)
+                        if let flag=me?.warning {WarningMark(flag:flag)}
+                        else if me?.verified==true {BadgeMark()}
                         StatusMark(emoji:me?.emoji)
                     }.padding(.top,10)
                     Text(displayPhone(number)+(me?.handle.flatMap{$0.isEmpty ? nil:" • @"+$0} ?? ""))
@@ -681,7 +704,7 @@ struct Messenger: View {
             }
         }
         .safeAreaInset(edge:.bottom,spacing:0) {
-            TabStrip(selected:$tab,person:me,unread:letters.filter(unread).count)
+            TabStrip(selected:$tab,person:me,unread:counters.count)
         }
         .task(id:tab) {
             #if targetEnvironment(simulator)
@@ -710,12 +733,23 @@ struct Messenger: View {
     private var dialogs: some View {
         let pinned = addresses(pins)
         let hidden = addresses(archived)
+        let counts=counters
+        let names=contacts
         let filtered = matching.filter { item in
             let key=item.address(for:number)
             return hidden.contains(key)==archive && (!folders || folder==0 || key.hasPrefix(["","+","#","!","@"][folder]))
         }
         let sorted = filtered.filter { pinned.contains($0.address(for:number)) } + filtered.filter { !pinned.contains($0.address(for:number)) }
         return List {
+            if search.hasPrefix("@") && search.count>1 && filtered.isEmpty && !archive {
+                Button {
+                    run {
+                        let data=try await request("resolve",["handle":search])
+                        let value=try JSONDecoder().decode([String:String].self,from:data)
+                        if let address=value["address"] {resolved=address;showResolved=true}
+                    }
+                } label:{Label("Найти "+search,systemImage:"magnifyingglass").frame(minHeight:44)}
+            }
             if folders {
                 Picker("Папка",selection:$folder) {
                     Text("Все").tag(0);Text("Личные").tag(1);Text("Группы").tag(2);Text("Каналы").tag(3);Text("Боты").tag(4)
@@ -750,10 +784,10 @@ struct Messenger: View {
                             }
                             Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16))
+                    }.buttonStyle(.plain).alignmentGuide(.listRowSeparatorLeading){_ in 70}.listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16))
                 }
             }
-            if sorted.isEmpty && !composing && (archive || !search.isEmpty) && !"botfather".contains(search.lowercased()) {
+            if sorted.isEmpty && !composing && (archive || (!search.isEmpty && !search.hasPrefix("@"))) && !"botfather".contains(search.lowercased()) {
                 VStack(spacing: 14) {
                     DwelMotion(name: "IntroPhone").frame(width: 92,height: 92)
                     Text(search.isEmpty ? (archive ? "Архив пуст" : "Пока нет сообщений") : "Ничего не найдено").font(.headline)
@@ -764,16 +798,19 @@ struct Messenger: View {
                 let address = item.address(for:number)
                 HStack(spacing:6){
                     Button {resolved=address;showResolved=true} label:{
-                        DialogLine(item:item,user:number,name:contacts[address] ?? peers[address]?.display,avatar:peers[address]?.avatar,isUnread:unread(item))
+                        DialogLine(item:item,user:number,name:names[address] ?? peers[address]?.display,avatar:peers[address]?.avatar,badge:counts[address],online:peers[address]?.lastSeen.map{Int(Date().timeIntervalSince1970)-$0<60} ?? false)
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     if editingList {
                         Button {toggle(address,$pins)} label:{Image(systemName:pinned.contains(address) ? "pin.slash":"pin")}.buttonStyle(.borderless)
                         Button {toggle(address,$archived)} label:{Image(systemName:archive ? "tray.and.arrow.up":"archivebox")}.buttonStyle(.borderless)
-                    } else if pinned.contains(address) { Image(systemName:"pin.fill").foregroundColor(.secondary) }
+                    } else if pinned.contains(address) && counts[address]==nil {
+                        bundledArt("DGPeerPinnedIcon").renderingMode(.template).resizable().scaledToFit().frame(width:17,height:17).foregroundStyle(.tertiary).padding(.top,30)
+                    }
                 }
+                .alignmentGuide(.listRowSeparatorLeading){_ in 70}
                 .task(id:address){await loadPeer(address,force:true)}
-                .listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:14))
+                .listRowInsets(EdgeInsets(top:4,leading:16,bottom:4,trailing:16))
                 .listRowBackground(pinned.contains(address) ? Color(uiColor:.secondarySystemBackground) : Color(uiColor:.systemBackground))
                 .swipeActions(edge:.leading) {
                     Button { toggle(address,$pins) } label: {
@@ -841,16 +878,17 @@ struct Messenger: View {
                 #if targetEnvironment(simulator)
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
-                    number=mode=="-DwelSampleprofile" ? "+888888":"+700000003"
+                    number=["-DwelSampleprofile","-DwelSamplenumber"].contains(mode) ? "+888888":"+700000003"
                     me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:mode=="-DwelSampleprofile" ? "Разработчик DwelGram":nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
+                    inbox=letters.sorted{$0.id<$1.id}
                     peers["+700000001"]=DwelProfile(number:"+700000001",name:"Анна",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,surname:"Соколова",lastSeen:Int(Date().timeIntervalSince1970))
                     peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:GiftPreview.avatar("gift5170564780938756245",pink:false),title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     invitations=[Letter(id:10,sent:Int(Date().timeIntervalSince1970)-200,photo:nil,sender:number,recipient:"+700000001",body:Calls.base+UUID().uuidString)]
                     token="simulator-preview"
-                    if mode=="-DwelSampleprofile" {profile=me}
+                    if mode=="-DwelSampleprofile" || mode=="-DwelSamplenumber" {profile=me}
                     if mode=="-DwelSamplewarning" {
                         let sample=DwelProfile(number:"+700000001",name:"Демо",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,warning:"FAKE",warningText:"Этот аккаунт выдаёт себя за службу поддержки. Метка установлена администрацией DwelGram.")
                         profile=sample
@@ -877,7 +915,7 @@ struct Messenger: View {
                         if let data = try? await request("dialogs"), session == token, !busy,
                            let items = try? JSONDecoder().decode([Letter].self, from: data) {
                             if sound,let old=letters.map({$0.id}).max(),items.contains(where:{$0.id>old && $0.sender != number}) {AudioServicesPlaySystemSound(1007)}
-                            if items != letters {letters=items}
+                            if items != letters {letters=items;await updateCounters(items)}
                         }
                     }
                 }

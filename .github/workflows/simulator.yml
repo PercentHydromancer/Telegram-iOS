@@ -11,7 +11,7 @@ permissions:
 jobs:
   screenshot:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,12 +61,14 @@ jobs:
             capture_screen "$mode"
           done
           xcrun simctl ui "$id" appearance light
-          for mode in code warning gram base checkout upgrade stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
+          for mode in code warning number reply emoji gram base checkout upgrade stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
             args=("-DwelSample$mode")
             case "$mode" in
               code) args=(-DwelCodePreview);;
               phone) args=(-DwelPhonePreview);;
               thread) args=(-DwelThreadPreview);;
+              reply) args=(-DwelThreadPreview -DwelReplyPreview);;
+              emoji) args=(-DwelThreadPreview -DwelEmoji);;
               stickers) args=(-DwelThreadPreview -DwelStickers);;
             esac
             xcrun simctl terminate "$id" org.dwelgram.mobile
@@ -85,6 +87,9 @@ jobs:
             phone.png
             thread.png
             stickers.png
+            reply.png
+            emoji.png
+            number.png
             contacts.png
             calls.png
             dialogs.png

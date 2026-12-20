@@ -12,6 +12,10 @@ struct ZoomPortrait:View {
     let person:DwelProfile
     @State private var showing=false
     @State private var result=""
+    @GestureState private var magnification:CGFloat=1
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
+    @GestureState private var drag:CGFloat=0
     private func download(_ image:UIImage) {
         Task { @MainActor in
             let permission=await PHPhotoLibrary.requestAuthorization(for:.addOnly)
@@ -30,17 +34,22 @@ struct ZoomPortrait:View {
     @GestureState private var stretch:CGFloat=0
     var body:some View {
         Portrait(name:person.display,avatar:person.avatar,side:diameter,identity:person.number)
-            .scaleEffect(1+min(profilePullResistance(abs(stretch))/diameter,0.6))
+            .scaleEffect(reduce || !motion ? 1:1+min(profilePullResistance(max(0,stretch))/diameter,0.6))
             .onTapGesture{showing=true}
             .simultaneousGesture(DragGesture(minimumDistance:12).updating($stretch){v,s,_ in s=v.translation.height}
                 .onEnded{v in if v.translation.height>ProfilePull.expandDistance || v.predictedEndTranslation.height>320 {showing=true}})
-            .animation(.spring(response:0.28,dampingFraction:0.84),value:stretch)
+            .animation(stretch==0 && !reduce && motion ? .spring(response:0.28,dampingFraction:0.84):nil,value:stretch)
             .accessibilityLabel("Открыть фотографию")
             .fullScreenCover(isPresented:$showing) {
                 ZStack {
-                    Color.black.ignoresSafeArea()
+                    Color.black.opacity(reduce ? 1:max(0.3,1-Double(drag)/450)).ignoresSafeArea()
                     if let image=portraitImage(person.avatar) {
                         Image(uiImage:image).resizable().scaledToFit()
+                            .scaleEffect(magnification)
+                            .offset(y:drag)
+                            .gesture(MagnificationGesture().updating($magnification){value,state,_ in state=max(1,min(4,value))})
+                            .animation(!reduce && motion && magnification==1 ? .spring(response:0.26,dampingFraction:0.86):nil,value:magnification)
+                            .animation(!reduce && motion && drag==0 ? .spring(response:0.26,dampingFraction:0.86):nil,value:drag)
                     } else {Portrait(name:person.display,side:280,identity:person.number)}
                     VStack {
                         HStack {
@@ -57,7 +66,9 @@ struct ZoomPortrait:View {
                         Spacer()
                     }.foregroundColor(.white)
                 }.alert(result,isPresented:Binding(get:{!result.isEmpty},set:{if !$0 {result=""}})){Button("ОК"){result=""}}
-                .gesture(DragGesture().onEnded{if $0.translation.height>70 {showing=false}})
+                .simultaneousGesture(DragGesture().updating($drag){v,s,_ in
+                    if magnification==1 && v.translation.height>abs(v.translation.width){s=v.translation.height}
+                }.onEnded{v in if magnification==1 && v.translation.height>70 && v.translation.height>abs(v.translation.width) {showing=false}})
             }
     }
 }
@@ -141,6 +152,10 @@ struct ProfileDetails:View {
             }
         }.frame(height:own ? 262:208)
     }
+    private func postDate(_ sent:Int)->String {
+        let c=Calendar.current.dateComponents([.day,.month],from:Date(timeIntervalSince1970:Double(sent)))
+        return String(format:"%02d.%02d",c.day ?? 0,c.month ?? 0)
+    }
     @ViewBuilder private var channelCard:some View {
         if let channel=person.channel,!channel.isEmpty {
             VStack(alignment:.leading,spacing:8){
@@ -153,7 +168,7 @@ struct ProfileDetails:View {
                                 HStack{
                                     Text(String(channel.dropFirst())).font(.headline)
                                     Spacer()
-                                    if let post=messages?.last {Text(Date(timeIntervalSince1970:Double(post.sent)),style:.date).font(.footnote).foregroundStyle(.secondary)}
+                                    if let post=messages?.last {Text(postDate(post.sent)).font(.footnote).foregroundStyle(.secondary)}
                                 }
                                 if let post=messages?.last {
                                     Text(post.body.isEmpty ? "Публикация":post.body).lineLimit(1).font(.subheadline).foregroundStyle(.secondary)
@@ -165,24 +180,9 @@ struct ProfileDetails:View {
             }.padding(.bottom,DGLayout.cardGap).task(id:channel){messages=try? await posts(channel)}
         }
     }
-    private var numberDetails:String {
-        var lines=[String]()
-        if person.number.hasPrefix("+888") {
-            lines.append("Уникальный номер DwelGram")
-            if person.number=="+888888" {lines.append("Оценка в DwelGram — 8 493 GRAM")}
-            lines.append("Внутренний номер без регистрации на Fragment.")
-        } else {lines.append("Внутренний номер DwelGram")}
-        if let uid=person.uid {lines.append("ID "+String(uid))}
-        return lines.joined(separator:"\n")
-    }
-
     private var phoneField:some View {
         Button {info=true} label:{field("мобильный",displayPhone(person.number)).allowsHitTesting(false)}.buttonStyle(.plain)
-            .alert(displayPhone(person.number),isPresented:$info){
-                Button("Скопировать номер"){UIPasteboard.general.string=person.number}
-                if let uid=person.uid{Button("Скопировать ID"){UIPasteboard.general.string=String(uid)}}
-                Button("Готово",role:.cancel){}
-            } message:{Text(numberDetails)}
+            .sheet(isPresented:$info){IdentityDetails(person:person)}
     }
     private var usernameField:some View {
         HStack {
@@ -191,10 +191,7 @@ struct ProfileDetails:View {
                     field(person.uniqueHandle==true ? "уникальное имя пользователя":"имя пользователя","@"+handle)
                         .foregroundColor(DGLayout.blue).allowsHitTesting(false)
                 }.buttonStyle(.plain)
-                .alert("@"+handle,isPresented:$handleInfo){
-                    Button("Скопировать"){UIPasteboard.general.string="@"+handle}
-                    Button("Готово",role:.cancel){}
-                } message:{Text(person.uniqueHandle==true ? "Уникальное имя назначено разработчиком DwelGram.":"Имя пользователя DwelGram.")}
+                .sheet(isPresented:$handleInfo){IdentityDetails(person:person,username:handle)}
             }
             else {Text("QR-код профиля");Spacer()}
             Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:21,height:21).frame(width:44,height:44)}
@@ -228,6 +225,11 @@ struct ProfileDetails:View {
         header
         channelCard
         information
+            #if targetEnvironment(simulator)
+            .onAppear{
+                if ProcessInfo.processInfo.arguments.contains("-DwelSamplenumber"){info=true}
+            }
+            #endif
         DGChoice(titles:["Публикации","Подарки 💝"],index:Binding(get:{gifts ? 1:0},set:{gifts=$0==1}))
             .padding(.top,32).padding(.bottom,18)
     }
@@ -313,5 +315,71 @@ struct WarningMark:View {
         Text(flag).font(.system(size:11,weight:.semibold)).foregroundColor(.red)
             .padding(.horizontal,4).padding(.vertical,1)
             .overlay(RoundedRectangle(cornerRadius:3).stroke(Color.red,lineWidth:1)).fixedSize()
+    }
+}
+
+@available(iOS 16.0,*)
+struct IdentityDetails:View {
+    let person:DwelProfile
+    var username:String?=nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied=""
+    private var unique:Bool {username==nil ? person.number.hasPrefix("+888"):person.uniqueHandle==true}
+    private var value:String {username.map{"@"+$0} ?? person.number}
+    private var title:String {
+        if username != nil {return unique ? "Уникальное имя пользователя":"Имя пользователя"}
+        return unique ? "Уникальный номер":"Номер DwelGram"
+    }
+    private func copy(_ text:String){
+        UIPasteboard.general.string=text
+        copied=text
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+    var body:some View {
+        ScrollView {
+            VStack(spacing:12){
+                DwelMotion(name:username != nil ? "anim_collectible_username":unique ? "IntroFragment":"IntroPhone")
+                    .frame(width:105,height:105).accessibilityHidden(true)
+                Text(username==nil ? displayPhone(value):value).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(title).font(.headline)
+                if username==nil && unique {
+                    Text("Этот номер действует внутри DwelGram. Покупка на Fragment не подтверждена.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else if unique {
+                    Text("Имя назначено разработчиком DwelGram.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                DGCard {
+                    if username==nil && person.number=="+888888" {
+                        HStack{
+                            Text("Оценка в DwelGram")
+                            Spacer()
+                            Gram.icon(18)
+                            Text("8 493").fontWeight(.medium)
+                        }.padding(.horizontal,16).frame(minHeight:52)
+                        Divider().padding(.horizontal,16)
+                    }
+                    if let id=person.uid {
+                        Button {copy(String(id))} label:{
+                            HStack {
+                                Text("ID")
+                                Spacer()
+                                Text(String(id)).foregroundStyle(.secondary)
+                                Image(systemName:copied==String(id) ? "checkmark":"doc.on.doc").foregroundColor(DGLayout.blue)
+                            }.padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                HStack {
+                    Button {copy(value)} label:{
+                        Label(copied==value ? "Скопировано":"Скопировать",systemImage:copied==value ? "checkmark":"doc.on.doc")
+                            .font(.headline).frame(maxWidth:.infinity,minHeight:50).foregroundStyle(.white).background(DGLayout.blue,in:Capsule())
+                    }.buttonStyle(DGPressStyle())
+                    ShareLink(item:value){Image(systemName:"square.and.arrow.up").frame(width:50,height:50).floatingCapsule()}
+                }
+            }.multilineTextAlignment(.center).padding(20)
+        }.background(DGLayout.gray)
+            .overlay(alignment:.topLeading){GlassControl(system:"xmark",label:"Закрыть"){dismiss()}.padding(16)}
+            .presentationDetents([.height(username==nil && person.number=="+888888" ? 465:415),.large])
+            .dgSheet()
     }
 }

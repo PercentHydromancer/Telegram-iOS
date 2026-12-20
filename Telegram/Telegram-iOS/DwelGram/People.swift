@@ -55,7 +55,8 @@ struct ProfileEditor:View {
     }
 
     private func editText(_ label:String,_ icon:String,_ key:String,_ prompt:String,last:Bool=false)->some View {
-        let value=fields[key] ?? ""
+        let raw=fields[key] ?? ""
+        let value=key=="channel" && raw.hasPrefix("!") ? String(raw.dropFirst()):raw
         return NavigationLink {
             Form {TextField(prompt,text:bind(key)).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle(label)
         } label:{
@@ -109,10 +110,16 @@ struct ProfileEditor:View {
                 Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.").dgFooter()
                 DGCard {
                     HStack(alignment:.bottom) {
-                        TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(1...4)
+                        // Let the mirror size the field even when an existing bio arrives after the first layout.
+                        Text(verbatim:(fields["bio"] ?? "")+" ").font(.body).lineLimit(2...5)
+                            .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).hidden()
+                            .overlay(alignment:.topLeading) {
+                                TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(2...5)
+                                    .font(.body).fixedSize(horizontal:false,vertical:true)
+                            }
                         let left=70-(fields["bio"] ?? "").count
                         if left<20 {Text(String(left)).font(.footnote).foregroundColor(left<0 ? .red:.secondary)}
-                    }.padding(16).frame(minHeight:52)
+                    }.padding(.horizontal,16).padding(.vertical,14).frame(minHeight:70)
                 }
                 PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility")).dgFooter()
                 BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
@@ -167,16 +174,16 @@ struct People:View {
         List {
             Section(alphabetical ? "ПО ИМЕНИ" : "СОРТИРОВКА ПО ВРЕМЕНИ ЗАХОДА") {
                 if query.isEmpty {
-                    ShareLink(item:"Мой номер DwelGram "+displayPhone(user)){HStack(spacing:10){Image(systemName:"person.badge.plus").font(.title2).frame(width:40);Text("Пригласить")}}
+                    ShareLink(item:"Мой номер DwelGram "+displayPhone(user)){HStack(spacing:10){Image(systemName:"person.badge.plus").font(.title2).frame(width:40);Text("Пригласить")}.foregroundColor(DGLayout.blue)}
                 }
-                ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
+                ForEach(sorted.filter{query.isEmpty || $0.contains(compactPhone(query)) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query) || ("@"+(peers[$0]?.handle ?? "")).localizedCaseInsensitiveContains(query)},id:\.self) { n in
                     Button {target=n;showChat=true} label:{
                         HStack(spacing:12) {
                             Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar,identity:n).task(id:n){await load(n)}
                             VStack(alignment:.leading) {
                                 HStack(spacing:4) {
                                     Text(saved[n] ?? displayPhone(n)).font(.system(size:17,weight:.medium))
-                                    if peers[n]?.verified==true {BadgeMark()}
+                                    if let flag=peers[n]?.warning {WarningMark(flag:flag)} else if peers[n]?.verified==true {BadgeMark()}
                                     StatusMark(emoji:peers[n]?.emoji)
                                 }
                                 if let seen=peers[n]?.lastSeen {
@@ -186,7 +193,7 @@ struct People:View {
                             }
                             Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
+                    }.buttonStyle(.plain).alignmentGuide(.listRowSeparatorLeading){_ in 54}.listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
                 }
             }
         }.navigationDestination(isPresented:$showChat){if let target {chat(target)}}.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")

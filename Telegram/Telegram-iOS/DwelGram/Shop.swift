@@ -70,10 +70,10 @@ struct GiftShop:View {
                 GiftIcon(name:gift.name,animate:gift.model==nil,side:88)
                 HStack(spacing:3) {
                     bundledArt("DGOriginalStarMedium").resizable().frame(width:18,height:18)
-                    Text(String(gift.price)).font(.subheadline.bold()).foregroundColor(.orange)
+                    Text(String(gift.price)).font(.subheadline.bold()) .foregroundColor(Color(dgRGB:0xd97100))
                 }.padding(.horizontal,10).padding(.vertical,5).background(Color.orange.opacity(0.13),in:Capsule())
             }.frame(maxWidth:.infinity,minHeight:154).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:17))
-        }.buttonStyle(.plain).accessibilityLabel(gift.name+" за "+String(gift.price)+" звёзд")
+        }.buttonStyle(DGPressStyle()).accessibilityLabel(gift.name+" за "+String(gift.price)+" звёзд")
     }
     private func collection(_ gift:StoreGift)->some View {
         let minimum=listings?.filter{$0.name==gift.name}.map{$0.price}.min()
@@ -88,7 +88,7 @@ struct GiftShop:View {
              .background(Color(uiColor:.secondarySystemGroupedBackground))
              .overlay(CornerRibbon(text:"Маркет",color:Color(dgRGB:0x50c144)))
              .clipShape(RoundedRectangle(cornerRadius:17))
-        }.buttonStyle(.plain)
+        }.buttonStyle(DGPressStyle())
     }
     private var header:some View {
         VStack(spacing:0){
@@ -96,7 +96,7 @@ struct GiftShop:View {
                 .background{StarScene(avatarOnly:true).frame(width:414,height:220).allowsHitTesting(false)}
             Text("Купить подарок").font(.system(size:28,weight:.bold)).padding(.bottom,21)
             Text("Подарок появится в чате и профиле.").font(.system(size:15))
-            Text("Подарок можно улучшить до коллекционного и затем подарить другому пользователю.").font(.system(size:15)).padding(.top,18)
+            Text("Подарок можно улучшить и затем передать другому пользователю.").font(.system(size:15)).padding(.top,18)
             DGChoice(titles:["Все","Коллекционные"],index:Binding(get:{collectibles ? 1:0},set:{collectibles=$0==1}),filled:false)
                 .padding(.top,18)
         }.multilineTextAlignment(.center)

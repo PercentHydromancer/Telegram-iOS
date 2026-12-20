@@ -11,9 +11,19 @@ extension Color {
     }
 }
 
+private let graphicCache:NSCache<NSString,UIImage> = {
+    let cache=NSCache<NSString,UIImage>()
+    cache.countLimit=160
+    cache.totalCostLimit=28*1024*1024
+    return cache
+}()
+
 func bundledArt(_ name:String) -> Image {
+    if let image=graphicCache.object(forKey:name as NSString){return Image(uiImage:image)}
     if let url=Bundle.main.url(forResource:name,withExtension:"png"),
        let source=UIImage(contentsOfFile:url.path) {
+        let pixels=source.cgImage.map{ bitmap in bitmap.bytesPerRow * bitmap.height } ?? 0
+        graphicCache.setObject(source,forKey:name as NSString,cost:pixels)
         return Image(uiImage:source)
     }
     return Image(systemName:"circle")
@@ -132,10 +142,22 @@ struct GlassControl:View {
             }
             .frame(minWidth:44,minHeight:44)
             .foregroundColor(accent ? .white : .primary)
-            .background {if !accent {Capsule().fill(.regularMaterial)}}
+            .background {if !accent {Color.clear.floatingCapsule()}}
             .background(accent ? Color(dgRGB:0x008cff) : .clear,in:Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.7),lineWidth:0.7))
-            .shadow(color:.black.opacity(0.06),radius:12,y:4)
-        }.buttonStyle(.plain).accessibilityLabel(label)
+            .contentShape(Capsule())
+        }.buttonStyle(DGPressStyle()).accessibilityLabel(label)
+    }
+}
+
+@available(iOS 16.0,*)
+struct DGPressStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
+    func makeBody(configuration:Configuration)->some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.83:1)
+            .scaleEffect(configuration.isPressed && motion && !reduce ? 0.95:1)
+            .animation(reduce || !motion ? nil:.spring(response:0.23,dampingFraction:0.77),value:configuration.isPressed)
     }
 }

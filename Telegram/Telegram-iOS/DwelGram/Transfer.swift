@@ -68,7 +68,8 @@ struct GiftSurface:View {
                     for y in 0...Int(size.height/step) {
                         for x in 0...Int(size.width/step) {
                             let p=CGPoint(x:CGFloat(x)*step+(y%2==0 ? 8:step*0.6),y:CGFloat(y)*step+10)
-                            ctx.opacity=max(0,0.42-p.y/size.height*0.48)
+                            let intensity=0.48-Double(p.y/max(1,size.height))*0.52
+                            ctx.opacity=max(0,intensity)
                             ctx.draw(icon,at:p)
                         }
                     }
@@ -96,6 +97,8 @@ struct TransferCard:View {
     @State private var sale:Sale?
     @State private var open=false
     @State private var failed=false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     private var caption:String {
         switch letter.delivery {
         case "transfer":return mine ? "Вы передали коллекционный подарок":"Вам передали коллекционный подарок"
@@ -116,7 +119,7 @@ struct TransferCard:View {
         let sender=letter.giver.flatMap{$0.isEmpty ? nil:$0} ?? displayPhone(letter.sender)
         return VStack(spacing:4) {
             EditionArt(sale:gift,side:136)
-            Text("Подарок от "+sender).font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.65)
+            Text(mine ? "Вы отправили подарок":sender+" дарит подарок").font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.65)
             Text(gift.name+" #"+gift.displayID).font(.system(size:13,weight:.medium)).foregroundColor(Color(dgRGB:gift.palette[3]))
             if unique {fields(gift)}
             Text("Посмотреть").font(.system(size:15,weight:.semibold)).padding(.horizontal,19).frame(height:34).background(.black.opacity(0.14),in:Capsule()).padding(.top,5)
@@ -137,13 +140,20 @@ struct TransferCard:View {
             Button {open=true} label:{
                 if let sale {card(sale)}
                 else if failed {Text("Открыть подарок").padding().background(.regularMaterial,in:Capsule())}
-                else {ProgressView().frame(width:216,height:280)}
-            }.buttonStyle(.plain)
+                else {
+                    let isTransfer=letter.delivery=="transfer"
+                    RoundedRectangle(cornerRadius:24).fill(.ultraThinMaterial).frame(width:224,height:isTransfer ? 324:254)
+                        .overlay{ProgressView()}
+                }
+            }.buttonStyle(DGPressStyle())
         }.frame(maxWidth:.infinity).padding(.vertical,4)
         .task(id:route.code) {
             do {
                 let info=try await api("gifts/info",["ref":route.code])
-                sale=try JSONDecoder().decode(Sale.self,from:info)
+                let loaded=try JSONDecoder().decode(Sale.self,from:info)
+                if !Task.isCancelled {
+                    withAnimation(reduce || !motion ? nil:.easeOut(duration:0.2)){sale=loaded}
+                }
             } catch {failed=true}
         }.sheet(isPresented:$open){GiftDetail(route:route,api:api)}
         .contextMenu {Button("Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString}}

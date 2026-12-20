@@ -49,9 +49,13 @@ struct BotActions:View {
         VStack(alignment:.leading,spacing:0) {
             if link != nil {
                 Button {confirm=true} label:{
-                    HStack(spacing:6){Image(systemName:"app.badge");Text("Открыть мини-приложение").fontWeight(.medium)}
-                        .font(.subheadline).padding(.horizontal,20).frame(minHeight:40).foregroundColor(.primary).floatingCapsule()
-                }.buttonStyle(.plain)
+                    HStack(spacing:8){
+                        Text("Открыть мини-приложение").fontWeight(.medium)
+                        Image(systemName:"arrow.up.right").font(.caption.bold())
+                    }
+                        .font(.subheadline).frame(maxWidth:270,minHeight:42)
+                        .foregroundColor(.white).background(.black.opacity(0.27),in:RoundedRectangle(cornerRadius:12))
+                }.buttonStyle(DGPressStyle())
             }
             if !issue.isEmpty {Text(issue).font(.footnote)}
         }
