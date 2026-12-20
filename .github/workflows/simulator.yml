@@ -59,9 +59,10 @@ jobs:
             capture_screen "$mode"
           done
           xcrun simctl ui "$id" appearance light
-          for mode in gram base checkout upgrade stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
+          for mode in code warning gram base checkout upgrade stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
             args=("-DwelSample$mode")
             case "$mode" in
+              code) args=(-DwelCodePreview);;
               phone) args=(-DwelPhonePreview);;
               thread) args=(-DwelThreadPreview);;
               stickers) args=(-DwelThreadPreview -DwelStickers);;
@@ -77,6 +78,8 @@ jobs:
           path: |
             light.png
             dark.png
+            code.png
+            warning.png
             phone.png
             thread.png
             stickers.png

@@ -57,6 +57,7 @@ struct DwelProfile: Identifiable, Decodable {
     let gifts: [PlainGift]?
     let serial: Int?
     let animation: String?
+    var warning:String? = nil
     var verified:Bool? = nil
     var uid:Int? = nil
     var emoji:String? = nil
@@ -74,6 +75,8 @@ struct DwelProfile: Identifiable, Decodable {
     var collection:[Edition]? = nil
     var ordinary:[OrdinaryGift]? = nil
     var gramCents:Int? = nil
+    var uniqueHandle:Bool? = nil
+    var warningText:String? = nil
     var display:String { [name,surname].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" ") }
     var color:Color { accent=="orange" ? .orange : accent=="green" ? .green : accent=="purple" ? .purple : .blue }
     var id: String { number }
@@ -277,6 +280,7 @@ struct Letter: Identifiable, Decodable, Equatable {
     let id, sent: Int
     let photo: Int?
     let sender, recipient, body: String
+    var warning:String? = nil
     var verified:Bool? = nil
     var alias:String? = nil
     var voice:Int? = nil
@@ -361,6 +365,10 @@ struct Messenger: View {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
+            if path=="code" && [401,410,429].contains(status) {
+                let hint=status==401 ? "Неверный код DwelGram. Попробуйте ещё раз.":"Код больше не действует. Запросите новый."
+                throw NSError(domain:"DwelGram",code:status,userInfo:[NSLocalizedDescriptionKey:hint])
+            }
             if status==409 && path.hasPrefix("market") {throw NSError(domain:"Market",code:409,userInfo:[NSLocalizedDescriptionKey:"Предложение изменилось. Обновите список."])}
             if status==402 && path.hasSuffix("-gram") {throw NSError(domain:"Gram",code:402,userInfo:[NSLocalizedDescriptionKey:"Недостаточно GRAM. Обновите баланс."])}
             if status==409 && path.hasPrefix("gifts/") {throw NSError(domain:"Gift",code:409,userInfo:[NSLocalizedDescriptionKey:"Подарок уже изменился. Откройте карточку заново."])}
@@ -422,7 +430,7 @@ struct Messenger: View {
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, lastSeen:peers[address]?.lastSeen, fetch: { before in
+        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.address(for:number)==address && $0.verified==true}, warning:letters.first{$0.address(for:number)==address}?.warning ?? peers[address]?.warning, lastSeen:peers[address]?.lastSeen, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             let page=try JSONDecoder().decode([Letter].self,from:data)
             if let last=page.last,before==nil,!Task.isCancelled {markRead(address,last.id)}
@@ -833,8 +841,8 @@ struct Messenger: View {
                 #if targetEnvironment(simulator)
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
-                    number="+88800000001"
-                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
+                    number=mode=="-DwelSampleprofile" ? "+888888":"+700000003"
+                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:mode=="-DwelSampleprofile" ? "Разработчик DwelGram":nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
@@ -843,6 +851,12 @@ struct Messenger: View {
                     invitations=[Letter(id:10,sent:Int(Date().timeIntervalSince1970)-200,photo:nil,sender:number,recipient:"+700000001",body:Calls.base+UUID().uuidString)]
                     token="simulator-preview"
                     if mode=="-DwelSampleprofile" {profile=me}
+                    if mode=="-DwelSamplewarning" {
+                        var sample=peers["+700000001"]
+                        sample?.name="Демо";sample?.surname=nil
+                        sample?.warning="FAKE";sample?.warningText="Этот аккаунт выдаёт себя за службу поддержки. Метка установлена администрацией DwelGram."
+                        profile=sample
+                    }
                     editor=mode=="-DwelSampleedit" || mode=="-DwelSamplebirthday"
                     return
                 }
@@ -910,7 +924,7 @@ struct Messenger: View {
                         tab = 0; composing = true
                         return "Создано " + peer
                     }
-                    if path=="admin/verify" || path=="admin/username" {
+                    if path=="admin/verify" || path=="admin/username" || path=="admin/warning" {
                         peers=[:]
                         try await refresh()
                         try await readMe()

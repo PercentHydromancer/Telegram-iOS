@@ -203,16 +203,36 @@ struct ChannelAdmin:View {
     @State private var target=""
     @State private var handle=""
     @State private var revoke=false
+    @State private var marked=""
+    @State private var kind="SCAM"
+    @State private var impersonated=""
+    @State private var confirmMark=false
     var body:some View {
         Section("Верификация") {
             TextField("Номер или !канал",text:$channel).autocorrectionDisabled().textInputAutocapitalization(.never)
             Button("Выдать галочку"){act("admin/verify",["channel":compactPhone(channel),"enabled":"true"])}.disabled(channel.isEmpty)
             Button("Снять галочку",role:.destructive){act("admin/verify",["channel":compactPhone(channel),"enabled":"false"])}.disabled(channel.isEmpty)
         }
+        Section("Предупреждение в профиле и чатах") {
+            TextField("Номер пользователя",text:$marked).keyboardType(.phonePad)
+            Picker("Метка",selection:$kind){
+                Text("SCAM").tag("SCAM")
+                Text("FAKE").tag("FAKE")
+                Text("Снять").tag("")
+            }.pickerStyle(.segmented)
+            if kind=="FAKE" {TextField("За кого выдаёт себя",text:$impersonated)}
+            Button(kind.isEmpty ? "Снять метку":"Установить метку",role:.destructive){confirmMark=true}
+                .disabled(!validDwelPhone(compactPhone(marked)) || (kind=="FAKE" && impersonated.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                .confirmationDialog((kind.isEmpty ? "Снять предупреждение":"Показать всем "+kind)+" для "+marked+"?",isPresented:$confirmMark,titleVisibility:.visible){
+                    Button("Подтвердить",role:.destructive){
+                        act("admin/warning",["target":compactPhone(marked),"kind":kind,"subject":kind=="FAKE" ? impersonated:""])
+                    }
+                }
+        }
         Section("Уникальные имена") {
             TextField("Номер или !канал",text:$target).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Имя без @",text:$handle).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Назначить имя"){act("admin/username",["target":compactPhone(target),"handle":handle])}.disabled(target.isEmpty || handle.isEmpty)
+            Button("Назначить имя"){act("admin/username",["target":compactPhone(target),"handle":handle.trimmingCharacters(in:CharacterSet(charactersIn:" @"))])}.disabled(target.isEmpty || handle.isEmpty)
             Button("Освободить имя",role:.destructive){revoke=true}.disabled(target.isEmpty)
                 .confirmationDialog("Освободить имя для "+target+"?",isPresented:$revoke,titleVisibility:.visible) {
                     Button("Освободить",role:.destructive){act("admin/username",["target":compactPhone(target),"handle":""])}

@@ -40,12 +40,16 @@ struct AuthorizationFlow: View {
     let submit:(String,String,String)->Void
     @State private var username=""
     @State private var ticket=""
+    @State private var code=""
+    @State private var legacy=false
+    @State private var resendAt=Date.distantPast
+    @FocusState private var focused:Bool
     @State private var registering=false
     @State private var checking = false
     @State private var name = ""
     @State private var photo: PhotosPickerItem?
     @State private var avatar: Data?
-    @State private var page = ProcessInfo.processInfo.arguments.contains("-DwelPhonePreview") ? 1 : 0
+    @State private var page = ProcessInfo.processInfo.arguments.contains("-DwelCodePreview") ? 2 : (ProcessInfo.processInfo.arguments.contains("-DwelPhonePreview") ? 1 : 0)
     @State private var digits = ""
     @State private var choosing = false
     private let prefixes = ["+7", "+380", "+888"]
@@ -74,7 +78,7 @@ struct AuthorizationFlow: View {
             }
             .confirmationDialog("Префикс DwelGram", isPresented: $choosing, titleVisibility: .visible) {
                 ForEach(prefixes, id: \.self) { code in
-                    Button(title(code) + "  " + code) { prefix = code }
+                    Button(title(code) + "  " + code) { prefix = code; digits="" }
                 }
             }
             Divider()
@@ -83,7 +87,7 @@ struct AuthorizationFlow: View {
                 Divider().frame(height: 28)
                     TextField("Номер",text:Binding(get:{groupedDigits(digits)},set:{raw in
                             var value = raw.filter { $0.isASCII && $0.isNumber }
-                            if raw.hasPrefix("+") && value=="888888" {prefix="+888";value="888"}
+                            if raw.hasPrefix("+") && value.hasPrefix("888") {prefix="+888";value=String(value.dropFirst(3))}
                             else if let code = prefixes.first(where: { value.count == $0.count + 7 && value.hasPrefix($0.dropFirst()) }) {
                                 prefix = code
                                 value = String(value.suffix(8))
@@ -101,28 +105,118 @@ struct AuthorizationFlow: View {
             Link("Открыть бота в Telegram",destination:url)
         } else {Text("Бот пока не подключён").foregroundStyle(.secondary)}
     }
-    var body: some View {
-        if page == 0 {
-            WelcomeTour { go(1) }.ignoresSafeArea()
-        } else {
+    private var instructions:String {
+        if page==1 {return "Введите номер, полученный в боте DwelGram."}
+        if page==2 {return "Введите шестизначный код из сообщения бота DwelGram в Telegram."}
+        if legacy {return "Подтвердите вход в боте DwelGram для "+displayPhone(number)}
+        return "Укажите имя и, если хотите, добавьте фотографию."
+    }
+
+    private func requestCode() {
+        guard !checking else {return}
+        number=prefix+digits
+        checking=true
+        error=""
+        Task { @MainActor in
+            defer {checking=false}
+            do {
+                let data=try await api("approve",["number":number])
+                let result=try JSONDecoder().decode([String:String].self,from:data)
+                guard let value=result["ticket"] else {throw URLError(.cannotParseResponse)}
+                ticket=value
+                registering=result["fresh"]=="1"
+                legacy=result["mode"] != "code"
+                code=""
+                resendAt=Date().addingTimeInterval(60)
+                go(legacy ? 3:2)
+                focused = !legacy
+            } catch {self.error=error.localizedDescription}
+        }
+    }
+
+    private func checkCode(_ value:String) {
+        guard value.count==6,!checking,page==2 else{return}
+        checking=true
+        error=""
+        Task { @MainActor in
+            do {
+                let data=try await api("code",["number":number,"ticket":ticket,"code":value])
+                let result=try JSONDecoder().decode([String:String].self,from:data)
+                guard let verified=result["ticket"] else {throw URLError(.cannotParseResponse)}
+                ticket=verified
+                checking=false
+                focused=false
+                code=""
+                if result["fresh"]=="1" {registering=true;go(3)}
+                else {submit("","",verified)}
+            } catch {
+                checking=false
+                self.error=error.localizedDescription
+                code=""
+                focused=true
+            }
+        }
+    }
+
+    private var codeInput:some View {
+        VStack(spacing:18) {
+            ZStack {
+                HStack(spacing:7) {
+                    ForEach(0..<6,id:\.self) { i in
+                        Text(i<code.count ? String(code.dropFirst(i).prefix(1)):"")
+                            .font(.system(size:25,weight:.medium).monospacedDigit())
+                            .frame(maxWidth:44,minHeight:54)
+                            .background(DGLayout.gray,in:RoundedRectangle(cornerRadius:13))
+                            .overlay(RoundedRectangle(cornerRadius:13).stroke(code.count==i ? DGLayout.blue:Color.clear,lineWidth:2))
+                    }
+                }.accessibilityHidden(true)
+                TextField("",text:Binding(get:{code},set:{raw in
+                    let value=String(raw.filter{$0.isASCII && $0.isNumber}.prefix(6))
+                    code=value
+                    checkCode(value)
+                })).accessibilityLabel("Код входа DwelGram").textContentType(.oneTimeCode)
+                    .keyboardType(.numberPad).focused($focused)
+                    .foregroundColor(.clear).tint(.clear).frame(height:54)
+            }.frame(maxWidth:300).contentShape(Rectangle()).onTapGesture{focused=true}
+            TimelineView(.periodic(from:.now,by:1)) { context in
+                let seconds=Int(ceil(resendAt.timeIntervalSince(context.date)))
+                if seconds>0 {
+                    Text("Повторная отправка через "+String(seconds)+" с").font(.footnote).foregroundStyle(.secondary)
+                } else {Button("Отправить код ещё раз"){requestCode()}}
+            }
+        }.onAppear{focused=true}
+    }
+
+    private var canContinue:Bool {
+        if page==1 {return validDwelPhone(prefix+digits)}
+        return !registering || (name.count<=64 && !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+    }
+
+    var body:some View {
+        if page==0 {WelcomeTour {go(1)}.ignoresSafeArea()}
+        else {
             VStack {
                 HStack {
-                    GlassControl(system:"chevron.left",label:"Назад"){go(page-1)}
+                    GlassControl(system:"chevron.left",label:"Назад"){
+                        focused=false
+                        code=""
+                        ticket=""
+                        go(page==1 ? 0:1)
+                    }
                     Spacer()
-
                 }.padding(.horizontal)
                 ScrollView {
-                    VStack(spacing: 18) {
-                        DwelMotion(name: page == 1 ? "IntroPhone" : "IntroPassword")
-                            .id(page).frame(width: 100, height: 100).clipped()
-                        Text(page == 1 ? "Ваш номер" : (registering ? "Регистрация" : "Подтвердите вход"))
-                            .font(.system(size: 28, weight: .bold))
-                        Text(page == 1 ? "Введите номер, который выдал бот DwelGram." : (registering ? "Укажите имя, при желании добавьте фото и подтвердите вход в боте Telegram." : "Подтвердите вход в боте Telegram для " + displayPhone(number)))
-                            .multilineTextAlignment(.center).frame(maxWidth: 290)
-                        if page == 1 {
-                            phone.padding(.top, 12)
+                    VStack(spacing:18){
+                        DwelMotion(name:page==1 ? "IntroPhone":"IntroPassword")
+                            .id(page).frame(width:96,height:96).clipped()
+                        Text(page==1 ? "Ваш номер":page==2 ? displayPhone(number):registering ? "Ваше имя":"Вход")
+                            .font(.system(size:28,weight:.bold))
+                        Text(instructions).multilineTextAlignment(.center).frame(maxWidth:300)
+                        if page==1 {
+                            phone.padding(.top,12)
                             telegram
-                        } else {
+                        } else if page==2 {codeInput}
+                        else {
                             if registering {
                                 PhotosPicker(selection: $photo, matching: .images) {
                                     if let avatar, let image = UIImage(data: avatar) {
@@ -139,34 +233,26 @@ struct AuthorizationFlow: View {
                                 }
                                 TextField("Имя",text:$name).padding(.horizontal,16).frame(height:52).background(DGLayout.gray,in:RoundedRectangle(cornerRadius:24))
                             }
-                            telegram
-                            Text("Тестовый сервер. При перезапуске данные могут исчезнуть.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            if legacy {telegram}
                         }
                     }.frame(maxWidth: 382).padding(.horizontal,24).padding(.top,34).frame(maxWidth: .infinity)
                 }.scrollDismissesKeyboard(.interactively)
-                Button {
-                    if page == 1 {
-                        number = prefix + digits
-                        checking = true
-                        Task { @MainActor in
-                            defer { checking = false }
-                            do {
-                                let data=try await api("approve",["number":number])
-                                let result=try JSONDecoder().decode([String:String].self,from:data)
-                                ticket=result["ticket"] ?? ""
-                                registering=result["fresh"]=="1"
-                                go(2)
-                            } catch { self.error = error.localizedDescription }
-                        }
-                    } else { submit(name.trimmingCharacters(in: .whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",ticket) }
-                } label: {
-                    Text(page == 1 ? "Продолжить" : (registering ? "Зарегистрироваться" : "Войти"))
-                        .font(.headline).frame(maxWidth: 382).frame(height: 50)
+                if page != 2 {
+                    Button {
+                        if page==1 {requestCode()}
+                        else {submit(name.trimmingCharacters(in:.whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",ticket)}
+                    } label:{
+                        Text(page==1 ? "Продолжить":registering ? "Готово":"Войти")
+                            .font(.headline).frame(maxWidth:382).frame(height:50)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                        .disabled(!canContinue).padding(.horizontal,24).padding(.bottom,14)
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .disabled(page==1 ? (digits.count != 8 && !(prefix=="+888" && digits=="888")) : (registering && (name.count>64 || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)))
-                .padding(.horizontal,24).padding(.bottom,14)
             }.task {
+                #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-DwelCodePreview") {
+                    number="+700000001";page=2;resendAt=Date().addingTimeInterval(60);return
+                }
+                #endif
                 if let data=try? await api("telegram/status",nil),let info=try? JSONDecoder().decode([String:String].self,from:data){username=info["username"] ?? ""}
             }.disabled(checking).overlay { if checking { ProgressView() } }
         }

@@ -75,6 +75,7 @@ func portraitImage(_ raw:String?)->UIImage? {
 @available(iOS 16.0,*)
 struct ProfileDetails:View {
     @State private var info=false
+    @State private var handleInfo=false
     let person:DwelProfile
     @Binding var gifts:Bool
     let api:DwelAPI
@@ -115,12 +116,12 @@ struct ProfileDetails:View {
             HStack(spacing:4) {
                 Text(person.display.isEmpty ? displayPhone(person.number):person.display)
                     .font(.system(size:27,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                if person.verified==true {BadgeMark()}
+                if let flag=person.warning {WarningMark(flag:flag)} else if person.verified==true {BadgeMark()}
                 StatusMark(emoji:person.emoji)
             }.frame(maxWidth:layout.nameMaxWidth).position(x:mid,y:layout.nameCenterY-16)
             HStack(spacing:6){
-                if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(DGLayout.blue)}
-                if own || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
+                if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(DGLayout.blue).font(.subheadline)}
+                else if own || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
                     Text("в сети")
                 } else if let last=person.lastSeen {
                     Text("был(а) ")+Text(Date(timeIntervalSince1970:Double(last)),style:.relative)+Text(" назад")
@@ -169,19 +170,35 @@ struct ProfileDetails:View {
             VStack(spacing:0){
                 Button {info=true} label:{field("мобильный",displayPhone(person.number)).allowsHitTesting(false)}.buttonStyle(.plain)
                     .alert(displayPhone(person.number),isPresented:$info){
+                        Button("Скопировать номер"){UIPasteboard.general.string=person.number}
                         if let uid=person.uid{Button("Скопировать ID"){UIPasteboard.general.string=String(uid)}}
                         Button("Готово",role:.cancel){}
                     } message:{
-                        Text((person.number=="+888888" ? "Уникальный номер разработчика DwelGram." : "Внутренний номер DwelGram.")+(person.uid.map{"\nID "+String($0)} ?? ""))
+                        Text((person.number.hasPrefix("+888") ? "Уникальный номер DwelGram."+(person.number=="+888888" ? "\nОценка в DwelGram — 8 493 GRAM.":"")+"\nВнутренний номер без регистрации на Fragment." : "Внутренний номер DwelGram.")+(person.uid.map{"\nID "+String($0)} ?? ""))
                     }
                 Divider()
                 HStack {
-                    if let handle=person.handle,!handle.isEmpty {field("имя пользователя","@"+handle).foregroundColor(DGLayout.blue)}
+                    if let handle=person.handle,!handle.isEmpty {
+                        Button {handleInfo=true} label:{
+                            field(person.uniqueHandle==true ? "уникальное имя пользователя":"имя пользователя","@"+handle)
+                                .foregroundColor(DGLayout.blue).allowsHitTesting(false)
+                        }.buttonStyle(.plain)
+                        .alert("@"+handle,isPresented:$handleInfo){
+                            Button("Скопировать"){UIPasteboard.general.string="@"+handle}
+                            Button("Готово",role:.cancel){}
+                        } message:{Text(person.uniqueHandle==true ? "Уникальное имя назначено разработчиком DwelGram.":"Имя пользователя DwelGram.")}
+                    }
                     else {Text("QR-код профиля");Spacer()}
                     Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:21,height:21).frame(width:44,height:44)}
                         .accessibilityLabel("Показать QR-код")
                 }.frame(minHeight:52).sheet(isPresented:$qr){ProfileQR(number:person.number)}
                 if let raw=person.birthday,!raw.isEmpty {Divider();field("день рождения",birthday(raw))}
+                if let warning=person.warningText {
+                    Divider()
+                    Text(warning).font(.subheadline).foregroundColor(.red)
+                        .fixedSize(horizontal:false,vertical:true)
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,12)
+                }
                 if let bio=person.bio,!bio.isEmpty {
                     Divider()
                     VStack(alignment:.leading,spacing:3){
@@ -272,5 +289,14 @@ struct ChannelPosts:View {
         }.task(id:channel) {
             do {items=try await load(channel)} catch {problem=error.localizedDescription}
         }
+    }
+}
+
+struct WarningMark:View {
+    let flag:String
+    var body:some View {
+        Text(flag).font(.system(size:11,weight:.semibold)).foregroundColor(.red)
+            .padding(.horizontal,4).padding(.vertical,1)
+            .overlay(RoundedRectangle(cornerRadius:3).stroke(Color.red,lineWidth:1)).fixedSize()
     }
 }

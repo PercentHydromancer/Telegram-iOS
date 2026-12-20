@@ -23,7 +23,7 @@ struct DialogLine: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(name?.isEmpty == false ? name! : displayPhone(String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0)))).font(.system(size:16,weight:.semibold)).lineLimit(1)
-                    if item.verified==true {BadgeMark()}
+                    if let flag=item.warning {WarningMark(flag:flag)} else if item.verified==true {BadgeMark()}
                     Spacer()
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
@@ -50,6 +50,7 @@ struct ThreadScreen: View {
     var displayName:String? = nil
     var avatar:String? = nil
     var verified:Bool = false
+    var warning:String? = nil
     var lastSeen:Int?=nil
     @State private var wallpaperPhase=0
     @AppStorage("dwelMotion") private var motionEnabled=true
@@ -76,7 +77,7 @@ struct ThreadScreen: View {
             Spacer(minLength:0)
             Button {showProfile()} label:{
                 VStack(spacing:0){
-                    HStack(spacing:4){Text(peerName).font(.system(size:16,weight:.semibold));if verified {BadgeMark()}}
+                    HStack(spacing:4){Text(peerName).font(.system(size:16,weight:.semibold));if let warning {WarningMark(flag:warning)} else if verified {BadgeMark()}}
                     if !subtitle.isEmpty {Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary)}
                 }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal,15).frame(minWidth:110,minHeight:44).floatingCapsule()
             }.buttonStyle(.plain).allowsHitTesting(address.hasPrefix("+"))
