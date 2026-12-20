@@ -1,4 +1,4 @@
-# Capture the market after separating navigation, grid and purchase confirmation.
+# Capture the actual PremiumUI particles in both the wallet and the gift shop.
 name: DwelGram iPhone screenshot
 on:
   push:
@@ -59,7 +59,7 @@ jobs:
             capture_screen "$mode"
           done
           xcrun simctl ui "$id" appearance light
-          for mode in phone bot father thread stickers stars variants shop market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
+          for mode in stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
             args=("-DwelSample$mode")
             case "$mode" in
               phone) args=(-DwelPhonePreview);;

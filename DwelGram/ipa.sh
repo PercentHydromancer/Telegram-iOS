@@ -19,6 +19,8 @@ intro=submodules/RMIntro
 cp "$src"/Resources/intro/*.png "$app/"
 cp DwelGram/Assets/*.png "$app/"
 cp DwelGram/Assets/*.apng "$app/"
+# Full builds already include these PremiumUI resources via the Telegram target.
+cp submodules/PremiumUI/Resources/{particles.png,badgestar.png,texture.jpg,diagonal_shine.png,flecks.jpg} "$app/"
 cp submodules/TelegramUI/Resources/emoji1.txt "$app/DwelEmoji.txt"
 flags=(-isysroot "$sdk" -target "$target" -DDWEL_STANDALONE -I"$intro/PublicHeaders/RMIntro" -Wno-deprecated-declarations)
 while IFS= read -r dir; do flags+=("-I$dir"); done < <(find "$intro/Sources" -type d)

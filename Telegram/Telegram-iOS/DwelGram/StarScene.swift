@@ -17,7 +17,7 @@ struct StarScene:UIViewRepresentable {
         view.accessibilityElementsHidden=true
         guard let file=Bundle.main.url(forResource:"Star",withExtension:"scene",subdirectory:"Animations"),
               let data=try? Data(contentsOf:file),let source=SCNSceneSource(data:data,options:nil),
-              let scene=try? source.scene(options:nil),
+              let scene=source.scene(options:nil),
               let star=scene.rootNode.childNode(withName:"star",recursively:true) else{
             if !avatarOnly,let url=Bundle.main.url(forResource:"DGOriginalStarMedium",withExtension:"png"){
                 let fallback=UIImageView(image:UIImage(contentsOfFile:url.path))
@@ -36,9 +36,21 @@ struct StarScene:UIViewRepresentable {
             }
         }
         star.geometry?.materials.first?.diffuse.contents=image
-        scene.rootNode.enumerateChildNodes{ child,_ in
+        // The archived scene contains build-machine paths for the two coin emitters.
+        // Resolve both textures locally, including when SceneKit reads the scene from Data.
+        let glint=UIImage(named:"particles.png")
+        let badge=UIImage(named:"badgestar.png")
+        scene.rootNode.enumerateChildNodes { child,_ in
+            let coins=child.name?.hasPrefix("coins_") == true
             for effect in child.particleSystems ?? [] {
-                effect.particleColor=UIColor(red:1,green:0.72,blue:0.08,alpha:0.86)
+                guard let sprite=coins ? badge:glint else {
+                    effect.birthRate=0
+                    continue
+                }
+                effect.particleImage=sprite
+                effect.particleColor=UIColor(Color(dgRGB:0xf9b004))
+                effect.particleColorVariation=SCNVector4(0.07,0.0,0.1,0.0)
+                effect.particleIntensityVariation=0.05
                 effect.warmupDuration=2
             }
         }
