@@ -91,6 +91,7 @@ struct ProfileCard: View {
     let stats: DwelStats?
     let submit: (String, [String:String]) async throws -> String
     @State private var card:GiftRoute?
+    @State private var transfer:Edition?
     @State private var target = ""
     @State private var amount = ""
     @State private var gift = ""
@@ -114,13 +115,26 @@ struct ProfileCard: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ProfileDetails(person:profile,gifts:$giftsVisible,api:api)
-                if !giftsVisible,let channel=profile.channel,!channel.isEmpty {
-                    ChannelPosts(channel:channel,load:posts)
+            DGPage(title:profile.display) {
+                HStack {
+                    GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
+                    Spacer()
+                    if profile.stars != nil {
+                        GlassControl(text:"Изм.",label:"Изменить профиль"){edit();dismiss()}
+                    }
+                }
+            } content:{
+                ProfileDetails(person:profile,gifts:$giftsVisible,api:api,posts:posts)
+                if !giftsVisible {
+                    if let channel=profile.channel,!channel.isEmpty {
+                        DGCard { VStack(alignment:.leading,spacing:14){ChannelPosts(channel:channel,load:posts)}.padding(16) }
+                    } else {Text("Нет публикаций").foregroundStyle(.secondary).padding()}
                 }
                 if giftsVisible {
-                    NavigationLink {Market(api:api)} label:{MenuTitle("Все NFT","Gift")}
+                    DGCard {
+                        NavigationLink {Market(api:api)} label:{DGLine("Все NFT","Gift",divider:false)}.buttonStyle(.plain)
+                    }
+                    VStack(spacing:14){
                     if (profile.gifts ?? []).isEmpty && (profile.collection ?? []).isEmpty && profile.serial==nil {
                         Text("Подарков пока нет").foregroundStyle(.secondary)
                     }
@@ -128,7 +142,7 @@ struct ProfileCard: View {
                     HStack {bundledArt("DGOriginalBalanceStar").resizable().scaledToFit().frame(width:25,height:25);Text("Мои звёзды");Spacer();Text(String(stars))}
                 }
                 if let gifts = profile.gifts, !gifts.isEmpty {
-                    Section("Обычные подарки") {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                         ForEach(gifts, id: \.name) { gift in
                             NavigationLink {
                                 VStack(spacing: 20) {
@@ -143,27 +157,29 @@ struct ProfileCard: View {
                                     }
                                 }.navigationTitle("Обычный подарок")
                             } label: {
-                                Label(gift.name + " × " + String(gift.count), systemImage: "gift.fill")
+                                VStack{
+                                    GiftIcon(name:gift.name,side:76)
+                                    Text("× "+String(gift.count)).font(.caption.bold())
+                                }.padding(.vertical,10).frame(maxWidth:.infinity).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:16))
                             }
                         }
                     }
                 }
                 if let editions=profile.collection {
-                    Section("Коллекционные подарки") {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                         ForEach(editions) { edition in
-                            HStack {
-                                GiftIcon(name:edition.name,upgraded:true,side:68).background(edition.color.opacity(0.18),in:RoundedRectangle(cornerRadius:14))
-                                VStack(alignment:.leading) {
-                                    Text(edition.name+" №"+String(edition.serial)).font(.headline)
-                                    Text(edition.variant).foregroundColor(edition.color)
-                                    if let code=edition.code {
-                                        Button("Карточка и ссылка"){card=GiftRoute(code:code)}.buttonStyle(.borderless)
-                                    }
-                                    if profile.stars != nil {
-                                        SellEdition(serial:edition.serial,api:api)
-                                        GiftSend(gift:edition.name,serial:edition.serial) { perform("gifts/send",$0) }.disabled(working)
-                                    }
-                                }
+                            let item=Sale(serial:edition.serial,price:0,name:edition.name,variant:edition.variant,seller:profile.display,ref:"",code:edition.code ?? "",mine:profile.stars != nil,issued:nil)
+                            Button {
+                                if let code=edition.code {card=GiftRoute(code:code)}
+                            } label:{
+                                VStack(spacing:4){
+                                    GiftIcon(name:edition.name,upgraded:true,side:84)
+                                    Text("#"+item.displayID).font(.caption.bold()).foregroundColor(.white)
+                                }.padding(.vertical,10).frame(maxWidth:.infinity).background(GiftSurface(sale:item,compact:true)).clipShape(RoundedRectangle(cornerRadius:16))
+                            }.buttonStyle(.plain).disabled(edition.code==nil)
+                            .contextMenu {
+                                if let code=edition.code {Button("Скопировать ссылку"){UIPasteboard.general.string=GiftRoute(code:code).url.absoluteString}}
+                                if profile.stars != nil {Button("Передать подарок"){transfer=edition}}
                             }
                         }
                     }
@@ -174,8 +190,11 @@ struct ProfileCard: View {
                         Text("Подарок №\(serial)")
                     }
                 }
+                    }.padding(.vertical,14)
                 }
                 if profile.canAdmin, let stats {
+                    NavigationLink {
+                        Form {
                     Section("Администратор DwelGram") {
                         LabeledContent("Аккаунты", value: String(stats.accounts))
                         LabeledContent("Сообщения", value: String(stats.messages))
@@ -211,21 +230,20 @@ struct ProfileCard: View {
                             perform("spaces", ["name":name,"reply":reply])
                         }.disabled(working || name.isEmpty || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                        }.navigationTitle("Разработчик")
+                        .safeAreaInset(edge:.bottom){if !status.isEmpty {Text(status).padding().background(.regularMaterial)}}
+                    } label:{ DGCard {DGLine("Разработчик","Settings",divider:false)} }.buttonStyle(.plain).padding(.top,20)
                 }
             }
-            .ignoresSafeArea(.container,edges:.top)
-            .toolbarBackground(.hidden,for:.navigationBar)
-            .safeAreaInset(edge: .bottom) {
-                if !status.isEmpty { Text(status).padding().background(.regularMaterial) }
-            }
+            .safeAreaInset(edge:.bottom){if !status.isEmpty {Text(status).padding().background(.regularMaterial)}}
             .sheet(item:$card){route in GiftDetail(route:route,api:api)}
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.navigationBarLeading){GlassControl(system:"chevron.left",label:"Назад"){dismiss()}}
-                if profile.stars != nil {
-                    ToolbarItem(placement:.navigationBarTrailing){GlassControl(text:"Изм.",label:"Изменить профиль"){edit();dismiss()}}
-                }
+            .sheet(item:$transfer){item in
+                VStack(spacing:16){
+                    GiftIcon(name:item.name,upgraded:true,side:120)
+                    Text(item.name+" #"+String(item.serial)).font(.headline)
+                    GiftSend(gift:item.name,serial:item.serial){perform("gifts/send",$0)}.disabled(working)
+                    Text(status)
+                }.padding().presentationDetents([.medium,.large])
             }
         }
     }
@@ -345,9 +363,13 @@ struct Messenger: View {
         }
     }
 
-    func reset() {
+    func reset(keep:Bool=false) {
         me=nil; peers=[:]; invitations=[]; editor=false; folder=0; settingsSearch=false; settingText=""; editAfterProfile=false
-        DeviceSession.clear()
+        if !keep {
+            DeviceSession.remove(token:token)
+            choices=DeviceSession.accounts()
+        }
+        prefix="+7";showQR=false;editingList=false;showResolved=false
         profile = nil
         resolved=nil;showResolved=false
         tab = 0; composing = false; archive = false
@@ -444,87 +466,142 @@ struct Messenger: View {
         }.navigationTitle("Оформление и чаты")
     }
 
-    @ViewBuilder private func option(_ title:String,_ icon:String)->some View {
-        if showSetting(title) {NavigationLink {AppOptions(title:title)} label:{MenuTitle(title,icon)}}
+    @State private var choices=[DeviceSession]()
+    @AppStorage("dwelMotion") private var motionEnabled=true
+    private func switchAccount(_ item:DeviceSession) {
+        guard item.server==server,item.save() else {error="Не удалось переключить аккаунт.";return}
+        reset(keep:true)
+        number=item.number
+        token=item.token
+        run {try await refresh()}
+    }
+    @ViewBuilder private func setting<Destination:View>(_ title:String,_ icon:String,_ value:String="",last:Bool=false,@ViewBuilder destination:@escaping ()->Destination)->some View {
+        if showSetting(title) {
+            NavigationLink(destination:destination){DGLine(title,icon,value,divider:!last)}.buttonStyle(.plain)
+        }
+    }
+
+    private var accountsCard:some View {
+        DGCard {
+            ForEach(choices.filter{$0.number != number && $0.server==server},id:\.number){account in
+                Button {switchAccount(account)} label:{
+                    HStack(spacing:16) {
+                        Portrait(name:account.display ?? account.number,side:32,identity:account.number)
+                        Text(account.display ?? displayPhone(account.number)).fontWeight(.medium)
+                        Spacer()
+                    }.padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Divider().padding(.leading,64).padding(.trailing,16)
+            }
+            Button {
+                let current=DeviceSession(server:server,number:number,token:token,display:me?.display)
+                guard current.save() else{error="Не удалось сохранить текущий аккаунт.";return}
+                choices=DeviceSession.accounts()
+                reset(keep:true)
+            } label:{
+                HStack(spacing:16){Image(systemName:"plus").font(.system(size:21)).frame(width:32);Text("Добавить аккаунт");Spacer()}
+                    .padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
+            }
+        }
+    }
+
+    private var settingGroups:some View {
+        VStack(spacing:DGLayout.groupGap){
+            if showSetting("Изменить фотографию") {
+                DGCard {
+                    Button {editor=true} label:{
+                        HStack(spacing:15){
+                            bundledArt("DGSetAvatar").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30)
+                            Text("Изменить фотографию")
+                            Spacer()
+                        }.padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
+                    }.disabled(me==nil)
+                }
+            }
+            if showSetting("Добавить аккаунт"){accountsCard}
+            if showSetting("Мой профиль") {
+                DGCard {Button {openProfile()} label:{DGLine("Мой профиль","Profile",divider:false)}.buttonStyle(.plain)}
+            }
+            DGCard {
+                setting("Избранное","SavedMessages"){thread(number)}.id("favorites")
+                if showSetting("Недавние звонки"){Button {tab=3} label:{DGLine("Недавние звонки","Phone")}.buttonStyle(.plain)}
+                setting("Устройства","Devices"){Sessions(api:api)}
+                setting("Папки с чатами","Folder",last:true){AppOptions(title:"Папки с чатами")}
+            }
+            DGCard {
+                setting("Уведомления и звуки","Notifications"){AppOptions(title:"Уведомления и звуки")}
+                setting("Конфиденциальность","Privacy"){PrivacyOptions(person:me,api:api){try await readMe()}}
+                setting("Данные и память","Data"){AppOptions(title:"Данные и память")}
+                setting("Оформление","Appearance"){appearance}
+                setting("Энергосбережение","PowerSaving",motionEnabled ? "Выкл.":"Вкл."){AppOptions(title:"Энергосбережение")}
+                setting("Язык","Language","Русский",last:true){Form{Label("Русский",systemImage:"checkmark")}.navigationTitle("Язык")}
+            }
+            DGCard {
+                setting("DwelGram Premium","Premium"){
+                    StatusPicker {value in
+                        _ = try await request("profile/status",["emoji":value])
+                        try await readMe()
+                    }
+                }
+                setting("Мои звёзды","Stars"){StarWallet(api:api)}
+                setting("DwelGram для бизнеса","Business"){BotFather(request:api,chat:{AnyView(thread($0))})}
+                if let me {
+                    setting("Отправить подарок","Gift",last:true){
+                        GiftRecipients(me:me,peers:peers,contacts:contacts,recent:letters.map{$0.address(for:number)},api:api)
+                    }
+                }
+            }
+            DGCard {setting("Все NFT","OriginalGift",last:true){Market(api:api)}}
+            if showSetting("Выйти"){
+                DGCard {
+                    Button("Выйти",role:.destructive){confirmLogout=true}.frame(minHeight:52)
+                    .confirmationDialog("Выйти из DwelGram?",isPresented:$confirmLogout,titleVisibility:.visible){
+                        Button("Выйти",role:.destructive){run {_ = try await request("logout",[:]);reset()}}
+                    }
+                }
+            }
+        }
     }
 
     private var settings:some View {
         ScrollViewReader { reader in
-        List {
-            Section {
-                VStack(spacing:8) {
-                    if let me {ZoomPortrait(diameter:100,person:me)}
-                    HStack {Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold));StatusMark(emoji:me?.emoji)}
-                    Text(displayPhone(number) + (me?.handle.map{" · @"+$0} ?? "")).foregroundStyle(.secondary)
-                }.padding(.top,6).padding(.bottom,20).frame(maxWidth:.infinity).listRowBackground(Color.clear)
-                if settingsSearch {TextField("Поиск по настройкам",text:$settingText).focused($searching).id("search").onAppear{searching=true}}
-                if showSetting("Изменить фотографию") {
-                    Button {editor=true} label:{
-                        HStack(spacing:14) {
-                            bundledArt("DGSetAvatar").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30)
-                            Text("Изменить фотографию")
-                        }
-                    }.disabled(me==nil)
-                }
-            }
-            if showSetting("Мой профиль") {
-                Section {
-                    Button {openProfile()} label:{HStack{MenuTitle("Мой профиль","Profile");Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)}}.tint(.primary)
-                }
-            }
-            Section {
-                if showSetting("Избранное") {NavigationLink {thread(number)} label:{MenuTitle("Избранное","SavedMessages")}.id("favorites")}
-                if showSetting("Недавние звонки") {Button {tab=3} label:{MenuTitle("Недавние звонки","Phone")}.tint(.primary)}
-                if showSetting("Устройства") {NavigationLink {Sessions(api:api)} label:{MenuTitle("Устройства","Devices")}}
-                option("Папки с чатами","Folder")
-            }
-            Section {
-                option("Уведомления и звуки","Notifications")
-                if showSetting("Конфиденциальность") {NavigationLink {PrivacyOptions(person:me,api:api){try await readMe()}} label:{MenuTitle("Конфиденциальность","Privacy")}}
-                option("Данные и память","Data")
-                if showSetting("Оформление") {NavigationLink {appearance} label:{MenuTitle("Оформление","Appearance")}}
-                option("Энергосбережение","PowerSaving")
-                if showSetting("Язык") {NavigationLink {Form {Label("Русский",systemImage:"checkmark")}.navigationTitle("Язык")} label:{HStack {MenuTitle("Язык","Language");Spacer();Text("Русский").foregroundStyle(.secondary)}}}
-            }
-            Section {
-                if showSetting("DwelGram Premium") {
-                    NavigationLink {StatusPicker {value in
-                        _ = try await request("profile/status",["emoji":value])
-                        try await readMe()
-                    }} label:{MenuTitle("DwelGram Premium","Premium")}
-                }
-                if showSetting("Мои звёзды") {
-                    NavigationLink {StarWallet(api:api)} label:{HStack {MenuTitle("Мои звёзды","Stars");Spacer();Text(String(me?.stars ?? 0)).foregroundStyle(.secondary)}}.tint(.primary)
-                }
-                if showSetting("DwelGram для бизнеса") {
-                    NavigationLink {BotFather(request:api,chat:{AnyView(thread($0))})} label:{MenuTitle("DwelGram для бизнеса","Business")}
-                }
-                if showSetting("Отправить подарок"),let me {
-                    NavigationLink {GiftRecipients(me:me,peers:peers,contacts:contacts,recent:letters.map{$0.address(for:number)},api:api)}
-                        label:{MenuTitle("Отправить подарок","Gift")}
-                }
-                if showSetting("Все NFT") {NavigationLink {Market(api:api)} label:{MenuTitle("Все NFT","OriginalGift")}}
-            }
-            Section {
-                Button("Выйти",role:.destructive){confirmLogout=true}
-                    .confirmationDialog("Выйти из DwelGram?",isPresented:$confirmLogout,titleVisibility:.visible){
-                        Button("Выйти",role:.destructive){run {_ = try await request("logout",[:]);reset()}}
+            DGPage(title:settingsSearch ? "":me?.display ?? "") {
+                HStack(spacing:12){
+                    if settingsSearch {
+                        HStack {
+                            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Поиск по настройкам",text:$settingText).focused($searching).autocorrectionDisabled().onAppear{searching=true}
+                        }.padding(.horizontal,14).frame(height:44).floatingCapsule()
+                        GlassControl(system:"xmark",label:"Закрыть поиск"){withAnimation{settingsSearch=false;settingText=""}}
+                    } else {
+                        GlassControl(icon:"QrButtonIcon",label:"Мой QR-код"){showQR=true}
+                        Spacer()
+                        GlassControl(icon:"SearchIcon",label:"Поиск"){withAnimation(.easeInOut(duration:0.22)){settingsSearch=true}}
+                        GlassControl(text:"Изм.",label:"Редактировать профиль"){editor=true}.disabled(me==nil)
                     }
+                }
+            } content:{
+                if !settingsSearch {
+                    if let me {ZoomPortrait(diameter:100,person:me)}
+                    HStack {
+                        Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold)).lineLimit(2)
+                        StatusMark(emoji:me?.emoji)
+                    }.padding(.top,10)
+                    Text(displayPhone(number)+(me?.handle.flatMap{$0.isEmpty ? nil:" • @"+$0} ?? ""))
+                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).padding(.top,3).padding(.bottom,46)
+                }
+                settingGroups.padding(.top,settingsSearch ? 52:0)
             }
-        }.environment(\.defaultMinListRowHeight,52)
-        .ignoresSafeArea(.container,edges:.top)
-        .toolbarBackground(.regularMaterial,for:.navigationBar)
-        .toolbarBackground(.automatic,for:.navigationBar)
-        .sheet(isPresented:$showQR){ProfileQR(number:number)}
-        .onChange(of:settingsSearch){searchingNow in if searchingNow {withAnimation{reader.scrollTo("search",anchor:.center)}}}
-        .task {
-            #if targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("-DwelSampleoptions") {
-                try? await Task.sleep(nanoseconds:500_000_000)
-                reader.scrollTo("favorites",anchor:UnitPoint(x:0.5,y:0.15))
+            .sheet(isPresented:$showQR){ProfileQR(number:number)}
+            .task {
+                #if targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-DwelSampleoptions") {
+                    try? await Task.sleep(nanoseconds:500_000_000)
+                    reader.scrollTo("favorites",anchor:UnitPoint(x:0.5,y:0.08))
+                }
+                #endif
+                choices=DeviceSession.accounts()
             }
-            #endif
-        }
         }
     }
 
@@ -690,7 +767,12 @@ struct Messenger: View {
         NavigationStack {
             Group {
                 if token.isEmpty {
-                    signInForm
+                    ZStack(alignment:.topTrailing){
+                        signInForm
+                        if let previous=choices.first(where:{$0.server==server}){
+                            Button("Вернуться"){switchAccount(previous)}.padding(12).background(.regularMaterial,in:Capsule()).padding(.trailing)
+                        }
+                    }
                 } else {
                     home
                 }
@@ -703,7 +785,7 @@ struct Messenger: View {
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number="+88800000001"
-                    me=DwelProfile(number:number,name:"Саша",avatar:nil,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город",birthday:"2000-02-29",birthdayVisibility:"all")
+                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография")
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
@@ -743,24 +825,17 @@ struct Messenger: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.navigationBarLeading) {
-                    if !token.isEmpty && tab==1 {
-                        GlassControl(icon:"QrButtonIcon",label:"Мой QR-код"){showQR=true}
-                    } else if !token.isEmpty && tab==0 {
+                    if !token.isEmpty && tab==0 {
                         GlassControl(text:editingList ? "Готово":"Изм.",label:"Изменить список"){editingList.toggle()}
                     }
                 }
                 ToolbarItem(placement:.navigationBarTrailing) {
-                    if !token.isEmpty && tab==1 {
-                        HStack(spacing:10) {
-                            GlassControl(icon:"SearchIcon",label:"Поиск"){withAnimation(.easeInOut(duration:0.22)){settingsSearch.toggle();settingText=""}}
-                            GlassControl(text:"Изм.",label:"Редактировать профиль"){editor=true}.disabled(me==nil)
-                        }
-                    } else if !token.isEmpty && tab==0 {
+                    if !token.isEmpty && tab==0 {
                         GlassControl(icon:"ComposeIcon",accent:true,label:"Новый диалог"){composing.toggle()}
                     }
                 }
             }
-            .toolbar(token.isEmpty ? .hidden : .visible, for: .navigationBar)
+            .toolbar(token.isEmpty || tab==1 ? .hidden : .visible, for: .navigationBar)
             .alert("Твой номер DwelGram", isPresented: $issued) {
                 Button("Скопировать") { UIPasteboard.general.string = number }
                 Button("Готово", role: .cancel) {}
@@ -773,6 +848,9 @@ struct Messenger: View {
                 if !token.isEmpty {Task {try? await readMe()}}
             }) { selected in
                 ProfileCard(profile:selected,api:api,posts:{channel in
+                    #if targetEnvironment(simulator)
+                    if token=="simulator-preview" {return letters.filter{$0.recipient=="#Фотография"}}
+                    #endif
                     let data=try await request("messages",target:channel)
                     return try JSONDecoder().decode([Letter].self,from:data)
                 },edit:{editAfterProfile=true},giftsVisible:giftsFirst,stats:stats) { path, values in

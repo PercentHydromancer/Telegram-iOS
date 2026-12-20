@@ -21,6 +21,8 @@ print(len(names),'animations')
 
 # These objects carry the same model and symbol names as the server catalog.
 (out/"Gifts.json").write_bytes(Path("DwelGram/Gifts.json").read_bytes())
+(out/"Variants.json").write_bytes(Path("DwelGram/Variants.json").read_bytes())
+(out/"Star.scene").write_bytes(gzip.decompress(Path("submodules/PremiumUI/Resources/star2").read_bytes()))
 media=Path("DwelGram/Assets/GiftMedia")
 for path in media.glob("*.tgs"):
     raw=gzip.decompress(path.read_bytes())

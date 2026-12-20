@@ -2,6 +2,18 @@
 import SwiftUI
 @available(iOS 16.0,*)
 struct GiftPreview: View {
+    static let samplePhoto:String? = {
+        guard let url=Bundle.main.url(forResource:"gift5170521118301225164",withExtension:"png"),
+              let image=UIImage(contentsOfFile:url.path) else{return nil}
+        let picture=UIGraphicsImageRenderer(size:CGSize(width:220,height:220)).image { canvas in
+            let colors=[UIColor(red:0.74,green:0.8,blue:0.29,alpha:1).cgColor,UIColor(red:0.27,green:0.75,blue:0.42,alpha:1).cgColor]
+            if let gradient=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:colors as CFArray,locations:nil) {
+                canvas.cgContext.drawLinearGradient(gradient,start:.zero,end:CGPoint(x:0,y:220),options:[])
+            }
+            image.draw(in:CGRect(x:44,y:44,width:132,height:132))
+        }
+        return picture.jpegData(compressionQuality:0.94)?.base64EncodedString()
+    }()
     let mode:String
     let sample=String(repeating:"0",count:32)
     func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
@@ -18,7 +30,7 @@ struct GiftPreview: View {
         NavigationStack {
             switch mode {
             case "-DwelSamplestars":StarWallet(api:data)
-            case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:nil)
+            case "-DwelSampleshop":GiftShop(api:data,number:"+88800000001",name:"Саша",avatar:Self.samplePhoto)
             case "-DwelSamplegift":GiftDetail(route:GiftRoute(code:sample),api:data)
             case "-DwelSamplemini","-DwelSampleconfirm":
                 MiniBrowser(url:URL(string:"https://dwelgram-mobile-api.onrender.com/mini")!,bot:"@examplebot",api:data,reload:{})

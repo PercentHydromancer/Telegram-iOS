@@ -1,4 +1,7 @@
 import Photos
+#if !DWEL_IPA
+import ProfileModel
+#endif
 import SwiftUI
 
 typealias DwelAPI = (String,[String:String]?) async throws -> Data
@@ -27,10 +30,10 @@ struct ZoomPortrait:View {
     @GestureState private var stretch:CGFloat=0
     var body:some View {
         Portrait(name:person.display,avatar:person.avatar,side:diameter,identity:person.number)
-            .scaleEffect(1+min(abs(stretch)/350,0.28))
+            .scaleEffect(1+min(profilePullResistance(abs(stretch))/diameter,0.6))
             .onTapGesture{showing=true}
             .simultaneousGesture(DragGesture(minimumDistance:12).updating($stretch){v,s,_ in s=v.translation.height}
-                .onEnded{v in if v.translation.height>55 {showing=true}})
+                .onEnded{v in if v.translation.height>ProfilePull.expandDistance || v.predictedEndTranslation.height>320 {showing=true}})
             .animation(.spring(response:0.28,dampingFraction:0.84),value:stretch)
             .accessibilityLabel("Открыть фотографию")
             .fullScreenCover(isPresented:$showing) {
@@ -77,10 +80,20 @@ struct ProfileDetails:View {
     let api:DwelAPI
     @State private var qr=false
     private func field(_ label:String,_ value:String)->some View {
-        VStack(alignment:.leading,spacing:4) {
-            Text(label).font(.subheadline).foregroundColor(Color(uiColor:.secondaryLabel))
-            Text(value).textSelection(.enabled)
-        }.padding(.vertical,3)
+        VStack(alignment:.leading,spacing:3) {
+            Text(label).font(.system(size:14)).foregroundColor(Color(uiColor:.secondaryLabel))
+            Text(value).font(.body).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+        }.padding(.vertical,10).frame(maxWidth:.infinity,minHeight:64,alignment:.leading).contentShape(Rectangle())
+    }
+    private func bioText(_ value:String)->AttributedString {
+        var result=AttributedString(value)
+        let detector=try? NSDataDetector(types:NSTextCheckingResult.CheckingType.link.rawValue)
+        for match in detector?.matches(in:value,range:NSRange(value.startIndex...,in:value)) ?? [] {
+            if let url=match.url,url.scheme=="https",let range=Range(match.range,in:value),let link=result.range(of:String(value[range])) {
+                result[link].link=url
+            }
+        }
+        return result
     }
     private func birthday(_ raw:String)->String {
         let v=BirthValue(raw)
@@ -90,60 +103,101 @@ struct ProfileDetails:View {
         let unit=(11...14).contains(age%100) ? "лет" : age%10==1 ? "год" : (2...4).contains(age%10) ? "года":"лет"
         return v.display+" ("+String(age)+" "+unit+")"
     }
-    var body:some View {
-        Section {
-            VStack(spacing:10) {
-                ZoomPortrait(person:person)
-                HStack {
-                    Text(person.display).font(.system(size:27,weight:.semibold))
-                    if person.verified==true {BadgeMark()}
-                    StatusMark(emoji:person.emoji)
+    let posts:(String) async throws -> [Letter]
+    @State private var messages:[Letter]?
+    private var header:some View {
+        let own=person.stars != nil
+        return GeometryReader{proxy in
+            let layout=DGLayout.profile(proxy.size.width,balance:own)
+            let mid=layout.avatarFrame.midX
+            ZoomPortrait(diameter:layout.avatarFrame.width,person:person)
+                .position(x:mid,y:layout.avatarFrame.midY-16)
+            HStack(spacing:4) {
+                Text(person.display.isEmpty ? displayPhone(person.number):person.display)
+                    .font(.system(size:27,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                if person.verified==true {BadgeMark()}
+                StatusMark(emoji:person.emoji)
+            }.frame(maxWidth:layout.nameMaxWidth).position(x:mid,y:layout.nameCenterY-16)
+            HStack(spacing:6){
+                if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(DGLayout.blue)}
+                if own || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
+                    Text("в сети")
+                } else if let last=person.lastSeen {
+                    Text("был(а) ")+Text(Date(timeIntervalSince1970:Double(last)),style:.relative)+Text(" назад")
                 }
-                if person.stars != nil || (person.lastSeen.map{Date().timeIntervalSince1970-Double($0)<60} ?? false) {
-                    Text("в сети").foregroundStyle(.secondary)
-                }
-                if let title=person.title {Label(title,systemImage:"checkmark.seal.fill").foregroundColor(.blue)}
-                if let stars=person.stars {
-                    NavigationLink {StarWallet(api:api)} label:{
-                        HStack(spacing:6) {
-                            Text("Баланс")
-                            bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
-                            Text(String(stars)).bold()
-                            Image(systemName:"chevron.right")
-                        }.font(.subheadline).padding(.horizontal,14).padding(.vertical,6).background(.regularMaterial,in:Capsule()).overlay(Capsule().stroke(Color.white.opacity(0.65)))
+            }.foregroundStyle(.secondary).position(x:mid,y:layout.statusCenterY-16)
+            if let stars=person.stars,let frame=layout.balancePillFrame {
+                NavigationLink {StarWallet(api:api)} label:{
+                    HStack(spacing:5) {
+                        Text("Баланс:")
+                        bundledArt("DGOriginalBalanceStar").resizable().frame(width:13,height:13)
+                        Text(stars.formatted()).fontWeight(.semibold)
+                        Image(systemName:"chevron.right").font(.caption2)
+                    }.font(.system(size:12)).padding(.horizontal,13).frame(height:frame.height).floatingCapsule()
+                    .overlay(Capsule().stroke(.white.opacity(0.8),lineWidth:0.8))
+                    .shadow(color:.black.opacity(0.08),radius:14,y:4)
+                }.buttonStyle(.plain).position(x:mid,y:frame.midY-16)
+            }
+        }.frame(height:own ? 262:208)
+    }
+    @ViewBuilder private var channelCard:some View {
+        if let channel=person.channel,!channel.isEmpty {
+            VStack(alignment:.leading,spacing:8){
+                Text("КАНАЛ").font(.footnote).foregroundStyle(.secondary).padding(.leading,16)
+                DGCard {
+                    NavigationLink {List{ChannelPosts(channel:channel,load:posts)}.navigationTitle(String(channel.dropFirst()))} label:{
+                        HStack(spacing:10){
+                            Portrait(name:String(channel.dropFirst()),side:60,identity:channel)
+                            VStack(alignment:.leading,spacing:4) {
+                                HStack{
+                                    Text(String(channel.dropFirst())).font(.headline)
+                                    Spacer()
+                                    if let post=messages?.last {Text(Date(timeIntervalSince1970:Double(post.sent)),style:.date).font(.footnote).foregroundStyle(.secondary)}
+                                }
+                                if let post=messages?.last {
+                                    Text(post.body.isEmpty ? "Публикация":post.body).lineLimit(1).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }.padding(.horizontal,16).frame(minHeight:84).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
-            }.frame(maxWidth:.infinity).padding(.top,18)
-        }.listRowBackground(Color.clear)
-        if let channel=person.channel,!channel.isEmpty {
-            Section("Канал"){Label(String(channel.dropFirst()),systemImage:"megaphone.fill").textSelection(.enabled)}
+            }.padding(.bottom,DGLayout.cardGap).task(id:channel){messages=try? await posts(channel)}
         }
-        Section {
-            Button {info=true} label:{field("мобильный",displayPhone(person.number))}.buttonStyle(.plain)
-                .alert(displayPhone(person.number),isPresented:$info){Button("Готово",role:.cancel){}} message:{
-                    Text(person.number=="+888888" ? "Уникальный номер разработчика DwelGram. Выдан внутри DwelGram без покупки на Fragment." : "Внутренний номер DwelGram. Для звонков по мобильной сети не используется.")
-                }
-            if let uid=person.uid {
+    }
+    private var information:some View {
+        DGCard {
+            VStack(spacing:0){
+                Button {info=true} label:{field("мобильный",displayPhone(person.number)).allowsHitTesting(false)}.buttonStyle(.plain)
+                    .alert(displayPhone(person.number),isPresented:$info){
+                        if let uid=person.uid{Button("Скопировать ID"){UIPasteboard.general.string=String(uid)}}
+                        Button("Готово",role:.cancel){}
+                    } message:{
+                        Text((person.number=="+888888" ? "Уникальный номер разработчика DwelGram." : "Внутренний номер DwelGram.")+(person.uid.map{"\nID "+String($0)} ?? ""))
+                    }
+                Divider()
                 HStack {
-                    field("ID DwelGram",String(uid))
-                    Spacer()
-                    Button {UIPasteboard.general.string=String(uid)} label:{Image(systemName:"doc.on.doc").padding(8)}.buttonStyle(.borderless).accessibilityLabel("Скопировать ID")
+                    if let handle=person.handle,!handle.isEmpty {field("имя пользователя","@"+handle).foregroundColor(DGLayout.blue)}
+                    else {Text("QR-код профиля");Spacer()}
+                    Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:21,height:21).frame(width:44,height:44)}
+                        .accessibilityLabel("Показать QR-код")
+                }.frame(minHeight:52).sheet(isPresented:$qr){ProfileQR(number:person.number)}
+                if let raw=person.birthday,!raw.isEmpty {Divider();field("день рождения",birthday(raw))}
+                if let bio=person.bio,!bio.isEmpty {
+                    Divider()
+                    VStack(alignment:.leading,spacing:3){
+                        Text("о себе").font(.system(size:14)).foregroundStyle(.secondary)
+                        Text(bioText(bio)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,12)
                 }
-            }
-            HStack {
-                if let handle=person.handle,!handle.isEmpty {field("имя пользователя","@"+handle).foregroundColor(.accentColor)}
-                else {Text("QR-код профиля")}
-                Spacer()
-                Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:23,height:23).padding(8)}
-                    .buttonStyle(.borderless)
-            }.sheet(isPresented:$qr){ProfileQR(number:person.number)}
-            if let raw=person.birthday,!raw.isEmpty {field("день рождения",birthday(raw))}
-            if let bio=person.bio,!bio.isEmpty {field("о себе",bio)}
+            }.padding(.horizontal,16)
         }
-        Picker("Раздел",selection:$gifts) {
-            Text(person.channel?.isEmpty == false ? "Публикации":"Профиль").tag(false)
-            Text("Подарки 🎁").tag(true)
-        }.pickerStyle(.segmented).listRowBackground(Color.clear)
+    }
+    var body:some View {
+        header
+        channelCard
+        information
+        DGChoice(titles:["Публикации","Подарки 💝"],index:Binding(get:{gifts ? 1:0},set:{gifts=$0==1}))
+            .padding(.top,32).padding(.bottom,18)
     }
 }
 

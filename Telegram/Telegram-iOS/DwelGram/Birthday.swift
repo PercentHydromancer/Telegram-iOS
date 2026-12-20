@@ -151,7 +151,7 @@ struct BirthdaySection:View {
     @Binding var visibility:String
     @State private var expanded=false
     var body:some View {
-        Section {
+        DGCard {
             Button {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
                 withAnimation(.easeInOut(duration:0.2)) {
@@ -164,15 +164,16 @@ struct BirthdaySection:View {
                     Spacer()
                     Text(date.isEmpty ? "Добавить" : BirthValue(date).display)
                         .foregroundColor(expanded || date.isEmpty ? .accentColor : .secondary)
-                }.contentShape(Rectangle())
+                }.padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if expanded {
                 BirthdayWheel(raw:$date).frame(height:226).listRowInsets(EdgeInsets())
                 Button("Удалить день рождения",role:.destructive) {
                     withAnimation {expanded=false;date=""}
-                }
+                }.padding(.bottom,16)
             }
-        } footer:{PrivacyCaption(title:"Ваш день рождения виден",visibility:$visibility)}
+        }
+        PrivacyCaption(title:"Ваш день рождения виден",visibility:$visibility).dgFooter()
         .onAppear {
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-DwelSamplebirthday") {expanded=true}

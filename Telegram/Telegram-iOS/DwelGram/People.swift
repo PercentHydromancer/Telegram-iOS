@@ -54,71 +54,78 @@ struct ProfileEditor:View {
         Binding(get:{fields[key] ?? ""},set:{fields[key]=$0})
     }
 
+    private func editText(_ label:String,_ icon:String,_ key:String,_ prompt:String,last:Bool=false)->some View {
+        let value=fields[key] ?? ""
+        return NavigationLink {
+            Form {TextField(prompt,text:bind(key)).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle(label)
+        } label:{
+            DGLine(label,icon,key=="handle" && !value.isEmpty ? "@"+value:value,divider:!last)
+        }.buttonStyle(.plain)
+    }
+    private var links:some View {
+        DGCard {
+            NavigationLink {ProfileQR(number:person.number)} label:{DGLine("Номер","Phone",displayPhone(person.number))}.buttonStyle(.plain)
+            editText("Имя пользователя","Link","handle","имя")
+            NavigationLink {
+                Form {
+                    Picker("Персональные цвета",selection:bind("accent")) {
+                        Label("Синий",systemImage:"circle.fill").foregroundColor(.blue).tag("blue")
+                        Label("Зелёный",systemImage:"circle.fill").foregroundColor(.green).tag("green")
+                        Label("Оранжевый",systemImage:"circle.fill").foregroundColor(.orange).tag("orange")
+                        Label("Фиолетовый",systemImage:"circle.fill").foregroundColor(.purple).tag("purple")
+                    }.pickerStyle(.inline)
+                }.navigationTitle("Персональные цвета")
+            } label:{DGLine("Персональные цвета","Brush")}.buttonStyle(.plain)
+            editText("Канал","Channel","channel","!имя")
+            editText("Автоматизация чатов","Chatbot","automation","@бот",last:true)
+        }
+    }
     var body:some View {
         NavigationStack {
-            Form {
-                Section {
-                    PhotosPicker(selection:$photo,matching:.images) {
-                        VStack(spacing:10) {
-                            Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:120,identity:person.number)
-                            Text("Изменить фотографию")
-                        }.frame(maxWidth:.infinity).padding(.top,56)
-                    }
-                }.listRowBackground(Color.clear)
-                Section {
-                    TextField("Имя",text:bind("name"))
-                    TextField("Фамилия",text:bind("surname"))
-                } footer: { Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.") }
-                Section {
-                    HStack {
-                        TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(1...4)
-                        Text(String(70 - (fields["bio"] ?? "").count)).foregroundColor(.secondary)
-                    }
-                 } footer:{PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility"))}
-                BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
-                Section {
-                    NavigationLink {ProfileQR(number:person.number)} label:{HStack {MenuTitle("Номер","Phone");Spacer();Text(displayPhone(person.number)).foregroundStyle(.secondary)}}
-                    NavigationLink {
-                        Form {TextField("имя",text:bind("handle")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Имя пользователя")
-                    } label:{HStack {MenuTitle("Имя пользователя","Link").layoutPriority(1);Spacer();Text((fields["handle"] ?? "").isEmpty ? "" : "@"+(fields["handle"] ?? "")).lineLimit(1).foregroundStyle(.secondary)}}
-                    Picker(selection:bind("accent")) {
-                        Text("Синий").tag("blue")
-                        Text("Зелёный").tag("green")
-                        Text("Оранжевый").tag("orange")
-                        Text("Фиолетовый").tag("purple")
-                    } label:{MenuTitle("Персональные цвета","Brush")}
-                    NavigationLink {
-                        Form {TextField("!имя",text:bind("channel")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Канал")
-                    } label:{HStack {MenuTitle("Канал","Channel").layoutPriority(1);Spacer();Text(fields["channel"] ?? "").lineLimit(1).foregroundStyle(.secondary)}}
-                    NavigationLink {
-                        Form {TextField("@бот",text:bind("automation")).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle("Автоматизация чатов")
-                    } label:{HStack {MenuTitle("Автоматизация чатов","Chatbot").lineLimit(1);Spacer();Text(fields["automation"] ?? "").lineLimit(1).frame(maxWidth:120,alignment:.trailing).foregroundStyle(.secondary)}}
-                } footer:{Text("Ваш бот будет отвечать на входящие личные сообщения. Для отключения очистите поле.")}
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Section {
-                    Picker("Время захода",selection:bind("onlineVisibility")) {
-                        Text("Все").tag("all")
-                        Text("Только я").tag("nobody")
-                    }
-                }
-                if !problem.isEmpty { Text(problem).foregroundColor(.red) }
-            }
-            .ignoresSafeArea(.container,edges:.top)
-            .toolbarBackground(.hidden,for:.navigationBar)
-            .environment(\.defaultMinListRowHeight,52)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) {GlassControl(system:"xmark",label:"Закрыть"){dismiss()}}
-                ToolbarItem(placement:.confirmationAction) {
-                    Button {
+            DGPage {
+                HStack{
+                    GlassControl(system:"xmark",label:"Закрыть"){dismiss()}
+                    Spacer()
+                    GlassControl(system:"checkmark",accent:true,label:"Сохранить") {
                         working=true
                         Task { @MainActor in
                             defer {working=false}
                             do {try await save(fields);dismiss()} catch {problem=error.localizedDescription}
                         }
-                    } label:{Image(systemName:"checkmark").font(.title2).foregroundColor(.white).frame(width:42,height:42).background(Color(dgRGB:0x008cff),in:Circle())}
-                    .disabled(working || (fields["name"] ?? "").isEmpty || (fields["bio"] ?? "").count > 70)
+                    }.disabled(working || (fields["name"] ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || (fields["bio"] ?? "").count>70)
+                }
+            } content:{
+                PhotosPicker(selection:$photo,matching:.images) {
+                    VStack(spacing:18) {
+                        Portrait(name:fields["name"] ?? person.number,avatar:fields["avatar"],side:DGLayout.avatar,identity:person.number)
+                        Text("Изменить фотографию")
+                    }.frame(maxWidth:.infinity)
+                }.padding(.bottom,14)
+                DGCard {
+                    TextField("Имя",text:bind("name")).frame(minHeight:50).padding(.horizontal,16)
+                    Divider().padding(.horizontal,16)
+                    TextField("Фамилия",text:bind("surname")).frame(minHeight:50).padding(.horizontal,16)
+                }
+                Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.").dgFooter()
+                DGCard {
+                    HStack(alignment:.bottom) {
+                        TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(1...4)
+                        let left=70-(fields["bio"] ?? "").count
+                        if left<20 {Text(String(left)).font(.footnote).foregroundColor(left<0 ? .red:.secondary)}
+                    }.padding(16).frame(minHeight:52)
+                }
+                PrivacyCaption(title:"Раздел «О себе» виден",visibility:bind("bioVisibility")).dgFooter()
+                BirthdaySection(date:bind("birthday"),visibility:bind("birthdayVisibility"))
+                links
+                Text("Подключите бота, который будет отвечать на сообщения от Вашего имени.").dgFooter()
+                DGCard {
+                    Picker("Время захода",selection:bind("onlineVisibility")) {
+                        Text("Все").tag("all")
+                        Text("Только я").tag("nobody")
+                    }.frame(minHeight:52).padding(.horizontal,16)
                 }
             }
+            .safeAreaInset(edge:.bottom){if !problem.isEmpty {Text(problem).foregroundColor(.red).padding().background(.regularMaterial)}}
             .onAppear {
                 if fields.isEmpty {
                     fields=["birthdayVisibility":person.birthdayVisibility ?? "nobody","bioVisibility":person.bioVisibility ?? "all","onlineVisibility":person.onlineVisibility ?? "nobody","name":person.name ?? "","surname":person.surname ?? "","bio":person.bio ?? "","avatar":person.avatar ?? "","birthday":person.birthday ?? "","handle":person.handle ?? "","accent":person.accent ?? "blue","channel":person.channel ?? "","automation":person.automation ?? ""]
@@ -211,5 +218,13 @@ struct GiftSend:View {
                 }.disabled(address.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil)
                 Button("Отмена",role:.cancel){}
             } message: {Text("Подарок перейдёт получателю. Отменить передачу нельзя.")}
+    }
+}
+
+@available(iOS 16.0,*)
+extension View {
+    func dgFooter()->some View {
+        self.font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,16).padding(.top,7).padding(.bottom,30)
     }
 }

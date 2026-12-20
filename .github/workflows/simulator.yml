@@ -17,7 +17,7 @@ permissions:
 jobs:
   screenshot:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +31,8 @@ jobs:
             submodules/lottie-ios
             submodules/Display
             submodules/RMIntro
+            submodules/TelegramUI/Components/PeerInfo/ProfileModel
+            submodules/PremiumUI/Resources
             submodules/TelegramUI/Resources
             submodules/PasswordSetupUI/Resources
             DwelGram

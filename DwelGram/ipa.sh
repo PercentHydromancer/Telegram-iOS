@@ -37,7 +37,7 @@ files=()
 while IFS= read -r file; do files+=("$file"); done < "$out/sources"
 ls -d /Applications/Xcode*.app
 xcrun swiftc -sdk "$sdk" -target "$target" -swift-version 5 -whole-module-optimization -emit-module -emit-module-path "$out/Lottie.swiftmodule" -emit-library -static -module-name Lottie "${files[@]}" -o "$out/libLottie.a"
-xcrun swiftc -I "$out" -L "$out" -lLottie -sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -D DWEL_IPA -module-name DwelGram "$src/Application.swift" "$src"/DwelGram/*.swift "$out/Palette.swift" "$out/Bubble.swift" "$out/main.o" "$out"/native/*.o -import-objc-header "$intro/PublicHeaders/RMIntro/RMIntroViewController.h" -framework GLKit -framework OpenGLES -framework UIKit -o "$app/DwelGram"
+xcrun swiftc -I "$out" -L "$out" -lLottie -sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -D DWEL_IPA -module-name DwelGram "$src/Application.swift" "$src"/DwelGram/*.swift submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/{ProfileHeaderLayout,ProfileMusicIsland,ProfilePull}.swift "$out/Palette.swift" "$out/Bubble.swift" "$out/main.o" "$out"/native/*.o -import-objc-header "$intro/PublicHeaders/RMIntro/RMIntroViewController.h" -framework GLKit -framework OpenGLES -framework UIKit -o "$app/DwelGram"
 python3 - "$app" <<'PY'
 import os,plistlib,sys
 with open(sys.argv[1]+'/Info.plist','wb') as f:
