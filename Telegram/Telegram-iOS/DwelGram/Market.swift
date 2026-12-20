@@ -36,7 +36,7 @@ struct Offers:View {
             if let bids {
                 if bids.isEmpty {Text("Предложений пока нет").foregroundStyle(.secondary)}
                 ForEach(bids) {bid in
-                    VStack(alignment:.leading,spacing:9) {
+                    VStack(alignment:.leading,spacing:10) {
                         Text("\(bid.name) #\(bid.serial) · \(bid.amount) ⭐").bold()
                         Text(bid.incoming ? "От "+bid.person:"Ваше предложение").foregroundStyle(.secondary)
                         HStack {
@@ -64,23 +64,11 @@ struct Market:View {
     @State var model=""
     @State private var trait=""
     @State private var purchase:StoreGift?
-    @State private var buying=false
+    @State private var showingBase=false
+    @State private var pending:GiftRoute?
+    @State private var gramCents:Int?
     @State private var receipt=UUID().uuidString
     @State private var userNumber=""
-    private func purchaseBase(_ gift:StoreGift) {
-        guard !buying else{return}
-        buying=true
-        Task { @MainActor in
-            defer {buying=false}
-            do {
-                let data=try await api("gifts/buy",["gift":gift.name,"number":recipient ?? userNumber,"receipt":receipt])
-                let result=try JSONDecoder().decode(PurchasedGift.self,from:data)
-                receipt=UUID().uuidString
-                selected=GiftRoute(code:result.code)
-                await refresh()
-            } catch {issue=error.localizedDescription}
-        }
-    }
     @State private var background=""
     @State private var pattern=""
     @State private var ascending=true
@@ -92,7 +80,7 @@ struct Market:View {
             sales=try JSONDecoder().decode([Sale].self,from:raw)
             issue=""
             if let data=try? await api("profile",nil),let me=try? JSONDecoder().decode(DwelProfile.self,from:data) {
-                balance=me.stars;userNumber=me.number
+                balance=me.stars;userNumber=me.number;gramCents=me.gramCents
             }
         } catch {issue=error.localizedDescription}
     }
@@ -134,6 +122,9 @@ struct Market:View {
         if let gift=StoreGift.byName[model],gift.model != nil {
             NavigationLink {VariantGallery(gift:gift)} label:{Label("Все модели и узоры",systemImage:"square.grid.3x3").font(.subheadline)}
         }
+        if showingBase {
+            baseGrid
+        } else {
         filters
         if available.isEmpty {
             Text("Пока нет предложений").foregroundStyle(.secondary).padding(.vertical,14)
@@ -141,21 +132,16 @@ struct Market:View {
                 Button("Сбросить фильтры"){trait="";pattern="";background="";search=""}
             }
         } else {
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:9) {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
                 ForEach(available){gift in
                     Button {selected=gift.route} label:{GiftArtwork(sale:gift,large:false).clipShape(RoundedRectangle(cornerRadius:18))}
                     .buttonStyle(.plain).accessibilityLabel(gift.name+" номер "+String(gift.serial))
                 }
             }
         }
-        if let gift=StoreGift.byName[model],gift.model != nil {
-            Button {purchase=gift} label:{
-                Label("Купить обычный подарок за "+gift.price.formatted()+" ★",systemImage:"gift").frame(maxWidth:.infinity,minHeight:44)
-            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(buying || userNumber.isEmpty)
-        }
         if model.isEmpty {
         Text("Коллекции").font(.headline).frame(maxWidth:.infinity,alignment:.leading).padding(.top,12)
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
             ForEach(StoreGift.collections.filter{search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)}) {gift in
                 NavigationLink {Market(api:api,recipient:recipient,model:gift.name)} label:{
                     VStack(spacing:5) {
@@ -169,12 +155,35 @@ struct Market:View {
             }
         }
         }
+        }
+    }
+
+    private var regular:[StoreGift] {
+        StoreGift.all.filter{gift in
+            (model.isEmpty || gift.name==model) && (search.isEmpty || gift.name.localizedCaseInsensitiveContains(search))
+        }.sorted {left,right in left.price==right.price ? left.name<right.name : left.price<right.price}
+    }
+    private var baseGrid:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
+            ForEach(regular){gift in
+                Button {receipt=UUID().uuidString;purchase=gift} label:{
+                    VStack(spacing:10){
+                        GiftIcon(name:gift.name,animate:false,side:88)
+                        HStack(spacing:4){
+                            bundledArt("DGOriginalStarMedium").resizable().frame(width:17,height:17)
+                            Text(String(gift.price)).font(.caption.bold())
+                        }.foregroundColor(.orange).padding(.horizontal,12).frame(height:30).background(Color.orange.opacity(0.13),in:Capsule())
+                    }.frame(maxWidth:.infinity,minHeight:154).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:16))
+                }.buttonStyle(.plain).disabled(userNumber.isEmpty && recipient==nil).accessibilityLabel(gift.name)
+            }
+        }
+        .overlay {if regular.isEmpty {Text("Ничего не найдено").padding().foregroundStyle(.secondary)}}
     }
     private var marketTitle:some View {
         let title: String = model.isEmpty ? "Все NFT":model
         return VStack(spacing:1) {
             Text(title).font(.headline)
-            if sales != nil {
+            if showingBase {Text("Подарков "+String(regular.count)).font(.footnote).foregroundStyle(.secondary)} else if sales != nil {
                 Text("Предложений " + String(visibleSales.count))
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -183,15 +192,18 @@ struct Market:View {
 
     private var walletLabel:some View {
         let label: String = balance?.formatted() ?? "…"
-        return HStack(spacing:4) {
-            bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
-            Text(label).font(.footnote.bold()).foregroundStyle(.primary)
-            Image(systemName:"chevron.down").font(.caption2)
-        }.padding(.horizontal,10).frame(height:36).floatingCapsule()
+        return VStack(alignment:.trailing,spacing:1) {
+            HStack(spacing:3) {
+                bundledArt("DGOriginalBalanceStar").resizable().frame(width:14,height:14)
+                Text(label)
+            }
+            HStack(spacing:3) {Gram.icon(14);Text(Gram.label(gramCents))}
+        }.font(.caption.bold()).foregroundStyle(.primary).padding(.horizontal,12).frame(height:44).floatingCapsule()
     }
 
     private var walletMenu:some View {
         Menu {
+            NavigationLink {GramWallet(api:api)} label:{Text("Деньги")}
             NavigationLink {Offers(api:api)} label:{Text("Офферы")}
             NavigationLink {StarWallet(api:api)} label:{Text("Мои звёзды")}
         } label:{walletLabel}
@@ -200,9 +212,10 @@ struct Market:View {
     private var content:some View {
         ScrollView {
             VStack(spacing:10) {
-                if !issue.isEmpty {Text(issue).foregroundColor(.red)}
+                DGChoice(titles:["Неулучшенные","Улучшенные"],index:Binding(get:{showingBase ? 0:1},set:{showingBase=$0==0}),filled:false)
+                if !issue.isEmpty {Text(issue).foregroundColor(.red);Button("Повторить"){Task{await refresh()}}}
                 if let sales {grid(sales)} else if issue.isEmpty {ProgressView()}
-            }.padding(.horizontal,15)
+            }.padding(.horizontal,16)
         }.background(DGLayout.gray)
     }
 
@@ -215,21 +228,19 @@ struct Market:View {
             }
     }
 
-    private func confirmation(_ gift:StoreGift)->Alert {
-        let price=gift.price.formatted()
-        let title="Купить «"+gift.name+"» за "+price+" ⭐?"
-        let number=displayPhone(recipient ?? userNumber)
-        let message="Получатель — "+number+". Для получения модели улучшите подарок в профиле."
-        return Alert(title:Text(title),message:Text(message),
-                     primaryButton:.default(Text("Купить")){purchaseBase(gift)},
-                     secondaryButton:.cancel(Text("Отмена")))
-    }
-
     var body:some View {
         navigation
             .task {await refresh()}
             .refreshable {await refresh()}
-            .alert(item:$purchase,content:confirmation)
+            .sheet(item:$purchase,onDismiss:{
+                if let pending {selected=pending;self.pending=nil}
+                Task{await refresh()}
+            }) {gift in
+                GiftCheckout(gift:gift,recipient:recipient ?? userNumber,api:api,receipt:receipt){pending=$0}
+            }
+            #if targetEnvironment(simulator)
+            .onAppear{if ProcessInfo.processInfo.arguments.contains("-DwelSamplebase") {showingBase=true}}
+            #endif
             .sheet(item:$selected,onDismiss:{Task{await refresh()}}){route in
                 GiftDetail(route:route,api:api,recipient:recipient)
             }
@@ -242,23 +253,25 @@ struct SellEdition:View {
     let api:DwelAPI
     var onListed:(() async->Void)?=nil
     @State private var price=""
+    @State private var grams=false
     @State private var show=false
     @State private var result=""
     var body:some View {
+        Toggle("Принимать также GRAM",isOn:$grams).font(.subheadline).padding(.horizontal,22)
         Button("Выставить на продажу"){show=true}.buttonStyle(.borderless)
             .alert("Цена в звёздах",isPresented:$show){
                 TextField("От 1 до 1 000 000",text:$price).keyboardType(.numberPad)
                 Button("Опубликовать"){
                     Task { @MainActor in
                         do {
-                            _ = try await api("market/list",["serial":String(serial),"price":price])
+                            _ = try await api("market/list",["serial":String(serial),"price":price,"acceptGram":grams ? "true":"false"])
                             result="Выставлено за "+price+" ⭐"
                             await onListed?()
                         } catch {result=error.localizedDescription}
                     }
                 }.disabled(!(1...1000000).contains(Int(price) ?? 0))
                 Button("Отмена",role:.cancel){}
-            } message:{Text("Имя продавца будет видно всем. Покупатель получит подарок сразу после оплаты.")}
+            } message:{Text(grams ? "Можно заплатить в GRAM по цене 7 GRAM за 360 звёзд. Вы получите валюту, которой заплатит покупатель.":"Вы получите звёзды. Имя продавца будет видно всем.")}
         if !result.isEmpty {Text(result).font(.caption)}
     }
 }

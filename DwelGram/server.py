@@ -295,6 +295,9 @@ def profile(authorization: str = Header(""), number: str | None = None):
         result["gifts"] = [dict(name=g,count=c) for g,c in db.execute(
             "SELECT gift,count(*) FROM awards WHERE account=? AND gift IS NOT NULL AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) GROUP BY gift",(target,))]
         if target == user:
+            result["gramCents"] = gram_balance(db,user)
+            result["ordinary"] = [dict(serial=a,name=g,code=gift_code(db,a)) for a,g in db.execute(
+                "SELECT id,gift FROM awards WHERE account=? AND gift IS NOT NULL AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=awards.id) ORDER BY id DESC",(user,))]
             result["stars"] = db.execute("SELECT coalesce(sum(stars),0) FROM awards WHERE account=?", (user,)).fetchone()[0]
         return result
 
@@ -578,6 +581,7 @@ def upgrade(data: Upgrade, authorization: str = Header("")):
 
 
 class Transfer(Number):
+    ordinarySerial:int|None=Field(default=None,gt=0)
     gift: str = Field(default="",max_length=40)
     serial: int | None = Field(default=None,gt=0)
 
@@ -591,7 +595,7 @@ def transfer(data: Transfer, authorization: str = Header("")):
         if data.serial:
             row = db.execute("SELECT id,gift FROM awards JOIN upgrades ON award=id WHERE id=? AND account=?",(data.serial,user)).fetchone()
         else:
-            row = db.execute("SELECT id,gift FROM awards WHERE account=? AND gift=? AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=id) ORDER BY id LIMIT 1",(user,data.gift)).fetchone()
+            row = db.execute("SELECT id,gift FROM awards WHERE account=? AND gift=? AND id=COALESCE(?,id) AND NOT EXISTS(SELECT 1 FROM upgrades WHERE award=id) ORDER BY id LIMIT 1",(user,data.gift,data.ordinarySerial)).fetchone()
         if not row:
             raise HTTPException(409)
 
@@ -831,7 +835,30 @@ def set_status(data:StatusEmoji,authorization:str=Header("")):
         if data.emoji: db.execute("INSERT INTO emoji_status VALUES(?,?)",(user,data.emoji))
         return {"ok":True}
 
+# Internal test currency, denominated in hundredths. The opening balance is a
+# constant, so a reconnect or an older account cannot cause extra credits.
+GRAM_OPENING = 1000
+
+def gram_quote(stars):
+    return (stars * 700 + 359) // 360
+
+def gram_balance(db,user):
+    return GRAM_OPENING + db.execute("SELECT COALESCE(SUM(amount),0) FROM gramledger WHERE account=?",(user,)).fetchone()[0]
+
+def gram_entry(db,user,amount,name,serial):
+    db.execute("INSERT INTO gramledger(account,amount,gift,serial,created) VALUES(?,?,?,?,?)",
+               (user,amount,name,serial,int(time.time())))
+
+@app.get("/gram")
+def wallet_gram(authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        user=identity(db,authorization)
+        rows=db.execute("SELECT id,amount,gift,serial,created FROM gramledger WHERE account=? ORDER BY id DESC",(user,))
+        entries=[dict(id=i,amount=c,gift=g,serial=s,created=t) for i,c,g,s,t in rows]
+        return dict(opening=GRAM_OPENING,cents=GRAM_OPENING+sum(e["amount"] for e in entries),entries=entries)
+
 class Listing(BaseModel):
+    acceptGram:bool=False
     serial:int=Field(gt=0)
     price:int=Field(ge=0,le=1000000)
 
@@ -839,9 +866,9 @@ class Listing(BaseModel):
 def market(authorization:str=Header("")):
     with closing(bot.connect()) as db,db:
         user=identity(db,authorization)
-        return [dict(serial=a,name=g,variant=v,price=p,seller=h or n or "Участник",mine=u==user,ref=r,code=gift_code(db,a))
-            for a,g,v,p,h,n,u,r in db.execute("""SELECT awards.id,gift,variant,price,usernames.handle,identities.name,seller,ref
-            FROM listings JOIN awards ON awards.id=listings.award AND awards.account=seller
+        return [dict(serial=a,name=g,variant=v,price=p,seller=h or n or "Участник",mine=u==user,ref=r,code=gift_code(db,a),gramPrice=gp)
+            for a,g,v,p,h,n,u,r,gp in db.execute("""SELECT awards.id,gift,variant,price,usernames.handle,identities.name,seller,listings.ref,gramlistings.cents
+            FROM listings LEFT JOIN gramlistings ON gramlistings.ref=listings.ref JOIN awards ON awards.id=listings.award AND awards.account=seller
             JOIN upgrades ON upgrades.award=awards.id LEFT JOIN identities ON identities.account=seller
             LEFT JOIN usernames ON usernames.target=seller ORDER BY price,awards.id""")]
 
@@ -853,7 +880,10 @@ def list_gift(data:Listing,authorization:str=Header("")):
             raise HTTPException(403)
         clear_listing(db,data.serial)
         if data.price:
-            db.execute("INSERT INTO listings VALUES(?,?,?,?)",(data.serial,user,data.price,secrets.token_hex(16)))
+            ref=secrets.token_hex(16)
+            db.execute("INSERT INTO listings VALUES(?,?,?,?)",(data.serial,user,data.price,ref))
+            if data.acceptGram:
+                db.execute("INSERT INTO gramlistings VALUES(?,?)",(ref,gram_quote(data.price)))
         return {"ok":True}
 
 class Order(BaseModel):
@@ -950,6 +980,7 @@ def gift_text(db,serial,name):
 
 
 def clear_listing(db,serial):
+    db.execute("DELETE FROM gramlistings WHERE ref IN (SELECT ref FROM listings WHERE award=?)",(serial,))
     db.execute("DELETE FROM bids WHERE ref IN (SELECT ref FROM listings WHERE award=?)",(serial,))
     db.execute("DELETE FROM listings WHERE award=?",(serial,))
 
@@ -960,7 +991,7 @@ def lock_balance(db,user,amount):
     if balance<amount: raise HTTPException(402)
 
 
-def settle(db,buyer,ref,amount=None,owner=None,ticket=None,recipient=None):
+def settle(db,buyer,ref,amount=None,owner=None,ticket=None,recipient=None,gram=False):
     target=recipient or buyer
     if not db.execute("SELECT 1 FROM accounts WHERE id=?",(target,)).fetchone(): raise HTTPException(404)
     lock_balance(db,buyer,0)
@@ -971,15 +1002,29 @@ def settle(db,buyer,ref,amount=None,owner=None,ticket=None,recipient=None):
         if seller!=owner: raise HTTPException(403)
         if not db.execute("DELETE FROM bids WHERE ticket=? AND ref=? AND buyer=? AND amount=?",(ticket,ref,buyer,amount)).rowcount: raise HTTPException(409)
         price=amount
-    lock_balance(db,buyer,price)
+    option=db.execute("DELETE FROM gramlistings WHERE ref=? RETURNING cents",(ref,)).fetchone()
+    if gram:
+        if not option: raise HTTPException(409)
+        cents=option[0]
+        if gram_balance(db,buyer)<cents: raise HTTPException(402)
+    else:
+        lock_balance(db,buyer,price)
     old=db.execute("SELECT stars,gift FROM awards WHERE id=? AND account=?",(serial,seller)).fetchone()
     if not old or not db.execute("UPDATE awards SET account=?,stars=0 WHERE id=? AND account=?",(target,serial,seller)).rowcount:
         raise HTTPException(409)
     db.execute("DELETE FROM bids WHERE ref=?",(ref,))
-    for account,delta in [(buyer,-price),(seller,price+old[0])]:
+    if gram:
+        gram_entry(db,buyer,-cents,old[1],serial)
+        gram_entry(db,seller,cents,old[1],serial)
+        paid=f"{cents//100},{cents%100:02d} GRAM"
+        entries=[(seller,old[0])] if old[0] else []
+    else:
+        paid=f"{price} ⭐"
+        entries=[(buyer,-price),(seller,price+old[0])]
+    for account,delta in entries:
         db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,account,delta,int(time.time())))
     text=gift_text(db,serial,old[1])
-    for sender,receiver,body in [(buyer,target,text),(seller,seller,f"Продано за {price} ⭐\n"+text)]:
+    for sender,receiver,body in [(buyer,target,text),(seller,seller,f"Продано за {paid}\n"+text)]:
         deliver(db,sender,receiver,body,"sale" if sender==seller else "purchase")
     return {"ok":True,"serial":serial,"code":gift_code(db,serial)}
 
@@ -993,6 +1038,11 @@ def purchase(data:Buy,authorization:str=Header("")):
     with closing(bot.connect()) as db,db:
         return settle(db,identity(db,authorization),data.ref,recipient=data.number)
 
+
+@app.post("/market/buy-gram")
+def purchase_gram(data:Buy,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        return settle(db,identity(db,authorization),data.ref,recipient=data.number,gram=True)
 
 class Bid(Order):
     amount:int=Field(gt=0,le=1000000)
@@ -1045,8 +1095,6 @@ PRICES.update({g["name"]:g["price"] for g in CATALOG["gifts"]})
 
 
 def backdrop(name):
-    if name=="Ginger Cookie":return "Strawberry"
-    if name=="Happy Brownie":return "Deep Cyan"
     return secrets.choice(list(CATALOG["colors"]))
 
 
@@ -1058,6 +1106,13 @@ class StoreOrder(Number):
 
 @app.post("/gifts/buy")
 def buy_gift(data:StoreOrder,authorization:str=Header("")):
+    return store_purchase(data,authorization,False)
+
+@app.post("/gifts/buy-gram")
+def gram_gift(data:StoreOrder,authorization:str=Header("")):
+    return store_purchase(data,authorization,True)
+
+def store_purchase(data,authorization,gram):
     with closing(bot.connect()) as db,db:
         buyer=identity(db,authorization)
         if data.gift not in PRICES: raise HTTPException(422)
@@ -1065,11 +1120,17 @@ def buy_gift(data:StoreOrder,authorization:str=Header("")):
         lock_balance(db,buyer,0)
         existing=db.execute("SELECT award FROM storeorders WHERE buyer=? AND receipt=?",(buyer,data.receipt)).fetchone()
         if existing: return {"serial":existing[0],"code":gift_code(db,existing[0])}
-        lock_balance(db,buyer,price)
+        if gram:
+            if gram_balance(db,buyer)<gram_quote(price): raise HTTPException(402)
+        else:
+            lock_balance(db,buyer,price)
         if not db.execute("SELECT 1 FROM accounts WHERE id=?",(data.number,)).fetchone(): raise HTTPException(404)
         now=int(time.time())
-        db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,buyer,-price,now))
+        if not gram:
+            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(buyer,buyer,-price,now))
         serial=db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,0,?,?) RETURNING id",(buyer,data.number,data.gift,now)).fetchone()[0]
+        if gram:
+            gram_entry(db,buyer,-gram_quote(price),data.gift,serial)
         db.execute("INSERT INTO storeorders VALUES(?,?,?)",(buyer,data.receipt,serial))
         deliver(db,buyer,data.number,gift_text(db,serial,data.gift),"gift")
         return {"serial":serial,"code":gift_code(db,serial)}
@@ -1087,7 +1148,8 @@ def details_gift(data:Order,authorization:str=Header("")):
         if not row: raise HTTPException(404)
         a,g,v,h,n,u,p,r=row
         issued=db.execute("SELECT COUNT(*) FROM awards WHERE gift=?",(g,)).fetchone()[0]
-        return dict(serial=a,name=g,variant=v or "Обычный",seller=h or n or "Участник",mine=u==actor,price=p or 0,ref=r or "",code=data.ref,issued=issued)
+        option=db.execute("SELECT cents FROM gramlistings WHERE ref=?",(r,)).fetchone()
+        return dict(serial=a,name=g,gramPrice=option[0] if option else None,variant=v or "Обычный",seller=h or n or "Участник",mine=u==actor,price=p or 0,ref=r or "",code=data.ref,issued=issued)
 
 
 @app.get("/g/{code}",response_class=HTMLResponse)

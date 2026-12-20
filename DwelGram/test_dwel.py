@@ -56,6 +56,52 @@ class DwelTest(unittest.TestCase):
             self.assertRegex(n, re.escape(prefix)+r"[0-9]{8}$")
             self.assertEqual(n,self.number(10,prefix))
 
+    def test_grams_and_ownership(self):
+        a,b=self.auth(10),self.auth(11)
+        def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
+        def get(path,h):return self.client.get("/"+path,headers=h).json()
+        self.assertEqual(get("gram",a),dict(opening=1000,cents=1000,entries=[]))
+        self.assertEqual(self.client.get("/gram").status_code,401)
+        self.assertEqual(get("profile",b)["gramCents"],1000)
+        order=dict(receipt="1"*36,number=self.number(10),gift="Ginger Cookie")
+        first=post("gifts/buy-gram",a,**order).json()
+        self.assertEqual(first,post("gifts/buy-gram",a,**order).json())
+        me=get("profile",a)
+        self.assertEqual((me["stars"],me["gramCents"]),(0,970))
+        self.assertEqual(me["ordinary"][0]["code"],first["code"])
+        self.assertEqual(post("gifts/upgrade",a,gift=order["gift"],serial=first["serial"]).status_code,200)
+        self.assertEqual(get("profile",a)["ordinary"],[])
+        for accept,price,expected in [(False,360,409),(True,9999,402),(True,360,200)]:
+            self.assertEqual(post("market/list",a,serial=first["serial"],price=price,acceptGram=accept).status_code,200)
+            listing=get("market",b)[0]
+            self.assertEqual(listing["gramPrice"],server.gram_quote(price) if accept else None)
+            self.assertEqual(post("market/buy-gram",b,ref=listing["ref"]).status_code,expected)
+            if expected!=200:
+                self.assertEqual(get("market",b),[listing])
+                self.assertEqual(get("gram",b)["cents"],1000)
+        self.assertEqual(post("market/buy-gram",b,ref=listing["ref"]).status_code,409)
+        self.assertEqual(get("gram",a)["cents"],1670)
+        self.assertEqual(get("gram",b)["cents"],300)
+        self.assertEqual(len(get("gram",a)["entries"]),2)
+        self.assertEqual(get("profile",a)["stars"],0)
+        self.assertEqual(get("profile",b)["stars"],0)
+        self.assertTrue(post("gifts/info",b,ref=first["code"]).json()["mine"])
+        self.assertNotIn("gramCents",self.client.get("/profile",headers=a,params={"number":self.number(11)}).json())
+
+    def test_bot_commands_and_copy(self):
+        msg=dict(chat=dict(id=14,type="private"),message_id=1,text="/numbers")
+        bot.handle(self.db,{"message":msg})
+        self.assertIn("номер",self.telegram.call_args.kwargs["text"])
+        bot.handle(self.db,{"callback_query":dict(message=msg,data="+888",id="query",**{"from":{"id":14}})})
+        answer=self.telegram.call_args.kwargs
+        self.assertEqual(answer["reply_markup"]["inline_keyboard"][0][0]["copy_text"]["text"],self.number(14))
+        msg["text"]="Привет"
+        bot.handle(self.db,{"message":msg})
+        self.assertNotIn("reply_markup",self.telegram.call_args.kwargs)
+        msg["text"]="/start referral"
+        bot.handle(self.db,{"message":msg})
+        self.assertIn("reply_markup",self.telegram.call_args.kwargs)
+
     def test_group(self):
         bot.handle(self.db, {"message":{"chat":{"id":10,"type":"group"}}})
         self.telegram.assert_not_called()
@@ -90,7 +136,7 @@ class DwelTest(unittest.TestCase):
             gift = dict(verified=False,gifts=[],uid=mine["uid"],serial=mine["serial"],animation=mine["animation"])
             self.assertTrue(gift["serial"])
             self.assertEqual(mine,
-                             dict(**gift,stars=0,number=n,title="Разработчик",canAdmin=True))
+                             dict(**gift,gramCents=1000,ordinary=[],stars=0,number=n,title="Разработчик",canAdmin=True))
             public = self.client.get("/profile",headers=other,params={"number":n})
             self.assertEqual(public.json(),dict(**gift,number=n,title="Разработчик",canAdmin=False))
             self.assertEqual(self.client.get("/admin/stats",headers=other,params={"number":n}).status_code,403)
@@ -474,7 +520,7 @@ class DwelTest(unittest.TestCase):
         self.assertIsNone(self.client.get("/messages",headers=b).json()[-1]["delivery"])
         info=post("gifts/info",b,ref=item["body"].split("/")[-1]).json()
         self.assertTrue(info["mine"])
-        self.assertEqual(info["variant"],"Strawberry")
+        self.assertIn(info["variant"],server.CATALOG["colors"])
 
     @patch.dict(os.environ,BOT_TOKEN="test-only",DWEL_ADMIN_ID="10",DWEL_DEV_PASSWORD="test-only-password",DWEL_NATIVE_ONLY="1")
     def test_owner_access(self):

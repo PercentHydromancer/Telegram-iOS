@@ -6,7 +6,7 @@ import time
 import httpx
 
 PREFIXES = ("+7", "+380", "+888")
-HOME = ("Привет! Это DwelGram. Выберите раздел.",[[("💙 Донат","donate"),("⭐ Звёзды","stars")],[("Номера","numbers"),("Настройки","settings")]])
+HOME = ("Добро пожаловать в DwelGram!\n\nЧтобы войти, выберите «Номера». Введите полученный номер в приложении и подтвердите вход здесь.\n\nБот не запрашивает коды Telegram или SMS.",[[("💙 Донат","donate"),("⭐ Звёзды","stars")],[("Номера","numbers"),("Настройки","settings")]])
 BACK = [[("‹ В меню", "home")]]
 
 
@@ -42,6 +42,9 @@ def connect():
     CREATE TABLE IF NOT EXISTS userids(account TEXT PRIMARY KEY, uid BIGINT UNIQUE NOT NULL);
     CREATE TABLE IF NOT EXISTS miniapps(address TEXT PRIMARY KEY, url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS giftlinks(award BIGINT PRIMARY KEY, code TEXT UNIQUE NOT NULL);
+    CREATE TABLE IF NOT EXISTS gramledger(id INTEGER PRIMARY KEY, account TEXT NOT NULL, amount BIGINT NOT NULL, gift TEXT NOT NULL, serial BIGINT NOT NULL, created BIGINT NOT NULL);
+    CREATE INDEX IF NOT EXISTS gram_by_owner ON gramledger(account,id);
+    CREATE TABLE IF NOT EXISTS gramlistings(ref TEXT PRIMARY KEY, cents BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS storeorders(buyer TEXT, receipt TEXT, award BIGINT, PRIMARY KEY(buyer,receipt));
     CREATE TABLE IF NOT EXISTS bids(ref TEXT, buyer TEXT, amount INTEGER, ticket TEXT UNIQUE, PRIMARY KEY(ref,buyer));
     CREATE TABLE IF NOT EXISTS listings(award BIGINT PRIMARY KEY, seller TEXT, price INTEGER, ref TEXT UNIQUE);
@@ -149,9 +152,23 @@ def handle(db, update):
         telegram("editMessageText", chat_id=chat["id"], message_id=msg["message_id"],
                  text="Вход подтверждён. Вернись в DwelGram." if changed else "Запрос недействителен.")
         return
-    content, rows = screen(db, chat["id"], query.get("data"))
+    action=query.get("data")
+    if not query:
+        parts=msg.get("text","").strip().split()
+        command=parts[0].split("@")[0].lower() if parts else ""
+        commands={"/start":"home","/help":"home","/settings":"settings","/numbers":"numbers","/stars":"stars","/donate":"donate"}
+        if command not in commands:
+            telegram("sendMessage",chat_id=owner,text="Откройте меню командой /start или получите номер через /numbers.")
+            return
+        action=commands[command]
+    content, rows = screen(db, chat["id"], action)
     params = dict(chat_id=chat["id"], text=content, reply_markup={"inline_keyboard":[
         [dict(text=t, callback_data=a) for t,a in row] for row in rows]})
+    if action in PREFIXES:
+        number=content.splitlines()[1]
+        params["reply_markup"]["inline_keyboard"].insert(0,[{"text":"Скопировать номер","copy_text":{"text":number}}])
+        params["text"]=content.replace(number,"<code>"+number+"</code>")
+        params["parse_mode"]="HTML"
     if query:
         telegram("editMessageText", message_id=msg["message_id"], **params)
     else:

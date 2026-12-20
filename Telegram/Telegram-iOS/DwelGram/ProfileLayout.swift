@@ -45,7 +45,7 @@ struct DGLine:View {
     }
     var body:some View {
         HStack(spacing:0){
-            MenuGlyph(name:icon).padding(.trailing,15)
+            if icon=="Gram" {Gram.icon(30).padding(.trailing,15)} else {MenuGlyph(name:icon).padding(.trailing,15)}
             Text(title).foregroundColor(.primary).lineLimit(1).minimumScaleFactor(0.82).layoutPriority(1)
             Spacer(minLength:6)
             if !value.isEmpty { Text(value).lineLimit(1).foregroundStyle(.secondary).minimumScaleFactor(0.8) }

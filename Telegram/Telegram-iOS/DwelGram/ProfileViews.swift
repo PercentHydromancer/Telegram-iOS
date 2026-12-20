@@ -126,12 +126,12 @@ struct ProfileDetails:View {
                     Text("был(а) ")+Text(Date(timeIntervalSince1970:Double(last)),style:.relative)+Text(" назад")
                 }
             }.foregroundStyle(.secondary).position(x:mid,y:layout.statusCenterY-16)
-            if let stars=person.stars,let frame=layout.balancePillFrame {
-                NavigationLink {StarWallet(api:api)} label:{
+            if own,let frame=layout.balancePillFrame {
+                NavigationLink {GramWallet(api:api)} label:{
                     HStack(spacing:5) {
                         Text("Баланс:")
-                        bundledArt("DGOriginalBalanceStar").resizable().frame(width:13,height:13)
-                        Text(stars.formatted()).fontWeight(.semibold)
+                        Gram.icon(14)
+                        Text(Gram.label(person.gramCents)).fontWeight(.semibold)
                         Image(systemName:"chevron.right").font(.caption2)
                     }.font(.system(size:12)).padding(.horizontal,13).frame(height:frame.height).floatingCapsule()
                     .overlay(Capsule().stroke(.white.opacity(0.8),lineWidth:0.8))

@@ -51,10 +51,8 @@ struct GiftShop:View {
     @State private var selected:StoreGift?
     @State private var balance:Int?
     @State private var receipt=""
-    @State private var result:PurchasedGift?
+    @State private var pending:GiftRoute?
     @State private var issue=""
-    @State private var working=false
-    @State private var retry:String?
     @State private var route:GiftRoute?
     func refresh() async {
         do {
@@ -63,23 +61,9 @@ struct GiftShop:View {
         }
         catch {issue=error.localizedDescription}
     }
-    func buy(_ gift:StoreGift) {
-        guard !working else{return}
-        working=true
-        Task { @MainActor in
-            defer{working=false}
-            do {
-                let data=try await api("gifts/buy",["number":number,"gift":gift.name,"receipt":receipt])
-                result=try JSONDecoder().decode(PurchasedGift.self,from:data)
-                retry=nil
-                issue=""
-                await refresh()
-            } catch {issue=error.localizedDescription;retry=gift.name}
-        }
-    }
     private func tile(_ gift:StoreGift)->some View {
         Button {
-            if retry != gift.name {receipt=UUID().uuidString;retry=nil}
+            receipt=UUID().uuidString
             selected=gift
         } label:{
             VStack(spacing:10) {
@@ -121,22 +105,22 @@ struct GiftShop:View {
         ScrollView {
             VStack(spacing:15) {
                 header
-                if working {ProgressView()}
-                if let result {
-                    Button("Открыть подарок #"+String(result.serial)){route=GiftRoute(code:result.code)}
-                }
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
+
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
                     if !collectibles {ForEach(StoreGift.all.filter{$0.model==nil}){gift in tile(gift)}}
                     ForEach(StoreGift.collections){gift in collection(gift)}
                 }
             }.padding()
         }.background(DGLayout.gray)
-        .disabled(working).navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {ToolbarItem(placement:.navigationBarTrailing){VStack(alignment:.trailing,spacing:0){Text("Баланс");HStack(spacing:4){bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16);Text(balance.map{$0.formatted()} ?? "—").bold()}}.font(.footnote)}}
         .task{await refresh()}
-        .sheet(item:$route){r in GiftDetail(route:r,api:api)}
-        .alert(item:$selected){gift in
-            Alert(title:Text("Купить «"+gift.name+"» за "+String(gift.price)+" ⭐?"),message:Text("Получатель — "+name+" "+displayPhone(number)),primaryButton:.default(Text("Купить")){buy(gift)},secondaryButton:.cancel(Text("Отмена")))
+        .sheet(item:$route,onDismiss:{Task{await refresh()}}){r in GiftDetail(route:r,api:api)}
+        .sheet(item:$selected,onDismiss:{
+            if let pending {route=pending;self.pending=nil}
+            Task{await refresh()}
+        }) {gift in
+            GiftCheckout(gift:gift,recipient:number,api:api,receipt:receipt){pending=$0}
         }
         .alert(issue,isPresented:Binding(get:{!issue.isEmpty},set:{if !$0 {issue=""}})){Button("ОК",role:.cancel){}}
     }

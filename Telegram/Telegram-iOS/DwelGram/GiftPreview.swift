@@ -18,10 +18,11 @@ struct GiftPreview: View {
     let mode:String
     let sample=String(repeating:"0",count:32)
     func data(_ path:String,_ fields:[String:String]?) async throws -> Data {
+        if path=="gram" {return Data(#"{"opening":1000,"cents":1000,"entries":[]}"#.utf8)}
         if path=="botfather/list" {return Data("[]".utf8)}
         if path=="stars/history" {return Data("[]".utf8)}
         if path=="bots/app" {return Data("{\"url\":\"https://dwelgram-mobile-api.onrender.com/mini\"}".utf8)}
-        if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0}".utf8)}
+        if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0,\"gramCents\":1000}".utf8)}
         let colors = ["Strawberry","Deep Cyan","Emerald","Lavender"]
         var items = [[String:Any]]()
         for (i, gift) in StoreGift.collections.prefix(12).enumerated() {
@@ -31,7 +32,15 @@ struct GiftPreview: View {
                 "price":360+i*5, "ref":sample, "code":code, "issued":12,
                 "variant":colors[i % colors.count]
             ]
-            items.append(fields)
+            var row=fields
+            if i%2==0 {row["gramPrice"]=Gram.quote(360+i*5)}
+            items.append(row)
+        }
+        if mode=="-DwelSampleupgrade" && path=="gifts/info" {
+            items[0]["mine"]=true
+            items[0]["price"]=0
+            items[0]["gramPrice"]=nil
+            items[0]["variant"]="Обычный"
         }
         if path=="gifts/info" {return try JSONSerialization.data(withJSONObject:items[0])}
         return try JSONSerialization.data(withJSONObject:items)
@@ -39,6 +48,12 @@ struct GiftPreview: View {
     var body:some View {
         NavigationStack {
             switch mode {
+            case "-DwelSamplegram":GramWallet(api:data)
+            case "-DwelSamplecheckout":
+                if let gift=StoreGift.byName["Ginger Cookie"] {
+                    GiftCheckout(gift:gift,recipient:"+88800000001",api:data,receipt:UUID().uuidString,purchased:{_ in})
+                }
+            case "-DwelSampleupgrade":GiftDetail(route:GiftRoute(code:sample),api:data)
             case "-DwelSamplefather":
                 BotFather(request:data,chat:{_ in AnyView(EmptyView())},owner:"preview")
             case "-DwelSamplevariants":

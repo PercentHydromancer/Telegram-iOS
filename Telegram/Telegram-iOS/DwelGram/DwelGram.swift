@@ -24,7 +24,7 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplefather","-DwelSamplevariants","-DwelSamplestars","-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplegram","-DwelSamplebase","-DwelSampleupgrade","-DwelSamplecheckout","-DwelSamplefather","-DwelSamplevariants","-DwelSamplestars","-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
             window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
@@ -72,6 +72,8 @@ struct DwelProfile: Identifiable, Decodable {
     var automation:String? = nil
     var accent:String? = nil
     var collection:[Edition]? = nil
+    var ordinary:[OrdinaryGift]? = nil
+    var gramCents:Int? = nil
     var display:String { [name,surname].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:" ") }
     var color:Color { accent=="orange" ? .orange : accent=="green" ? .green : accent=="purple" ? .purple : .blue }
     var id: String { number }
@@ -83,7 +85,9 @@ struct DwelStats: Decodable {
 
 @available(iOS 16.0, *)
 struct ProfileCard: View {
-    let profile: DwelProfile
+    let initial: DwelProfile
+    @State private var refreshed:DwelProfile?
+    private var profile:DwelProfile {refreshed ?? initial}
     let api:DwelAPI
     let posts:(String) async throws -> [Letter]
     let edit:()->Void
@@ -113,23 +117,7 @@ struct ProfileCard: View {
     }
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
-        NavigationStack {
-            DGPage(title:profile.display) {
-                HStack {
-                    GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
-                    Spacer()
-                    if profile.stars != nil {
-                        GlassControl(text:"Изм.",label:"Изменить профиль"){edit();dismiss()}
-                    }
-                }
-            } content:{
-                ProfileDetails(person:profile,gifts:$giftsVisible,api:api,posts:posts)
-                if !giftsVisible {
-                    if let channel=profile.channel,!channel.isEmpty {
-                        DGCard { VStack(alignment:.leading,spacing:14){ChannelPosts(channel:channel,load:posts)}.padding(16) }
-                    } else {Text("Нет публикаций").foregroundStyle(.secondary).padding()}
-                }
+    @ViewBuilder private var giftGrid:some View {
                 if giftsVisible {
                     DGCard {
                         NavigationLink {Market(api:api)} label:{DGLine("Все NFT","Gift",divider:false)}.buttonStyle(.plain)
@@ -141,7 +129,19 @@ struct ProfileCard: View {
                 if let stars = profile.stars {
                     HStack {bundledArt("DGOriginalBalanceStar").resizable().scaledToFit().frame(width:25,height:25);Text("Мои звёзды");Spacer();Text(String(stars))}
                 }
-                if let gifts = profile.gifts, !gifts.isEmpty {
+                if let owned=profile.ordinary, !owned.isEmpty {
+                    Text("Неулучшенные").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:3),spacing:10) {
+                        ForEach(owned) { gift in
+                            Button {card=GiftRoute(code:gift.code)} label:{
+                                VStack(spacing:6){
+                                    GiftIcon(name:gift.name,animate:false,side:80)
+                                    Text("#"+String(gift.serial)).font(.caption.bold()).foregroundStyle(.secondary)
+                                }.frame(maxWidth:.infinity,minHeight:124).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:16))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                } else if let gifts = profile.gifts, !gifts.isEmpty {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                         ForEach(gifts, id: \.name) { gift in
                             NavigationLink {
@@ -166,6 +166,7 @@ struct ProfileCard: View {
                     }
                 }
                 if let editions=profile.collection {
+                    Text("Улучшенные").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                         ForEach(editions) { edition in
                             let item=Sale(serial:edition.serial,price:0,name:edition.name,variant:edition.variant,seller:profile.display,ref:"",code:edition.code ?? "",mine:profile.stars != nil,issued:nil)
@@ -192,6 +193,25 @@ struct ProfileCard: View {
                 }
                     }.padding(.vertical,14)
                 }
+    }
+    var body: some View {
+        NavigationStack {
+            DGPage(title:profile.display) {
+                HStack {
+                    GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
+                    Spacer()
+                    if profile.stars != nil {
+                        GlassControl(text:"Изм.",label:"Изменить профиль"){edit();dismiss()}
+                    }
+                }
+            } content:{
+                ProfileDetails(person:profile,gifts:$giftsVisible,api:api,posts:posts)
+                if !giftsVisible {
+                    if let channel=profile.channel,!channel.isEmpty {
+                        DGCard { VStack(alignment:.leading,spacing:14){ChannelPosts(channel:channel,load:posts)}.padding(16) }
+                    } else {Text("Нет публикаций").foregroundStyle(.secondary).padding()}
+                }
+                giftGrid
                 if profile.canAdmin, let stats {
                     NavigationLink {
                         Form {
@@ -225,7 +245,7 @@ struct ProfileCard: View {
                     }
                     Section("Бот с автоматическим ответом") {
                         TextField("Имя без @", text: $name)
-                        TextField("Ответ на каждое сообщение", text: $reply)
+                        TextField("Приветствие по /start", text: $reply)
                         Button("Создать бота") {
                             perform("spaces", ["name":name,"reply":reply])
                         }.disabled(working || name.isEmpty || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -236,7 +256,11 @@ struct ProfileCard: View {
                 }
             }
             .safeAreaInset(edge:.bottom){if !status.isEmpty {Text(status).padding().background(.regularMaterial)}}
-            .sheet(item:$card){route in GiftDetail(route:route,api:api)}
+            .sheet(item:$card,onDismiss:{
+                if initial.stars != nil {Task {
+                    if let data=try? await api("profile",nil),let update=try? JSONDecoder().decode(DwelProfile.self,from:data) {refreshed=update}
+                }}
+            }){route in GiftDetail(route:route,api:api)}
             .sheet(item:$transfer){item in
                 VStack(spacing:16){
                     EditionArt(sale:Sale(serial:item.serial,price:0,name:item.name,variant:item.variant,seller:profile.display,ref:"",code:item.code ?? "",mine:true,issued:nil),side:120)
@@ -338,6 +362,9 @@ struct Messenger: View {
         guard status == 200 else {
             if status == 401 && !token.isEmpty { reset() }
             if status==409 && path.hasPrefix("market") {throw NSError(domain:"Market",code:409,userInfo:[NSLocalizedDescriptionKey:"Предложение изменилось. Обновите список."])}
+            if status==402 && path.hasSuffix("-gram") {throw NSError(domain:"Gram",code:402,userInfo:[NSLocalizedDescriptionKey:"Недостаточно GRAM. Обновите баланс."])}
+            if status==409 && path.hasPrefix("gifts/") {throw NSError(domain:"Gift",code:409,userInfo:[NSLocalizedDescriptionKey:"Подарок уже изменился. Откройте карточку заново."])}
+            if status==404 && path=="gifts/info" {throw NSError(domain:"Gift",code:404,userInfo:[NSLocalizedDescriptionKey:"Подарок не найден."])}
             let reasons = [402:"Не хватает звёзд.",403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Сначала подтвердите вход в Telegram. Если прошло 5 минут, запросите вход снова.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Повтори попытку немного позже."]
@@ -535,6 +562,9 @@ struct Messenger: View {
             if showSetting("Добавить аккаунт"){accountsCard}
             if showSetting("Мой профиль") {
                 DGCard {Button {openProfile()} label:{DGLine("Мой профиль","Profile",divider:false)}.buttonStyle(.plain)}
+            }
+            if showSetting("Деньги"){
+                DGCard {setting("Деньги","Gram",Gram.label(me?.gramCents),last:true){GramWallet(api:api)}}
             }
             DGCard {
                 setting("Избранное","SavedMessages"){thread(number)}.id("favorites")
@@ -804,7 +834,7 @@ struct Messenger: View {
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number="+88800000001"
-                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография")
+                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
@@ -866,7 +896,7 @@ struct Messenger: View {
                 if editAfterProfile {editAfterProfile=false;editor=true}
                 if !token.isEmpty {Task {try? await readMe()}}
             }) { selected in
-                ProfileCard(profile:selected,api:api,posts:{channel in
+                ProfileCard(initial:selected,api:api,posts:{channel in
                     #if targetEnvironment(simulator)
                     if token=="simulator-preview" {return letters.filter{$0.recipient=="#Фотография"}}
                     #endif
