@@ -350,7 +350,7 @@ struct Messenger: View {
             if let before { url.append(queryItems: [URLQueryItem(name:"before",value:String(before))]) }
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        req.timeoutInterval = 110
+        req.timeoutInterval = ["telegram/status","approve","code"].contains(path) ? 160:110
         if let fields {
             req.httpMethod = "POST"
             req.httpBody = try JSONEncoder().encode(fields)

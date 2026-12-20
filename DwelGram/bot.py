@@ -137,8 +137,15 @@ def screen(db, owner, action):
 
 def telegram(method, **params):
     token = os.environ["BOT_TOKEN"]
-    result = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=40).json()
+    result = httpx.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=4 if method=="answerCallbackQuery" else 40).json()
     if not result.get("ok"):
+        # A delayed acknowledgement must not prevent processing the actual action.
+        if result.get("error_code")==400:
+            description=str(result.get("description","")).lower()
+            if method=="answerCallbackQuery" and ("query is too old" in description or "query id is invalid" in description):
+                return False
+            if method=="editMessageText" and "message is not modified" in description:
+                return True
         raise RuntimeError("Telegram API: " + str(result.get("error_code")))
     return result["result"]
 
@@ -155,12 +162,16 @@ def handle(db, update):
     if query:
         if query["from"]["id"] != chat["id"]:
             return
-        telegram("answerCallbackQuery", callback_query_id=query["id"])
+        try:
+            telegram("answerCallbackQuery", callback_query_id=query["id"])
+        except (httpx.TimeoutException,httpx.NetworkError):
+            # Telegram may have received the acknowledgement before a timeout.
+            pass
     owner=chat["id"]
     if query.get("data","").startswith("allow:"):
         telegram("editMessageText",chat_id=owner,message_id=msg["message_id"],text="Запросите новый код входа в приложении DwelGram.")
         return
-    action=query.get("data")
+    action=query.get("data") or "home"
     if not query:
         parts=msg.get("text","").strip().split()
         command=parts[0].split("@")[0].lower() if parts else ""

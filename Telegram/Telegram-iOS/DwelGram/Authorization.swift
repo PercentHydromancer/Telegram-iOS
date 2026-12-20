@@ -38,7 +38,9 @@ struct AuthorizationFlow: View {
     @Binding var error:String
     let api:DwelAPI
     let submit:(String,String,String)->Void
-    @State private var username=""
+    @State private var username="DwelGarmAuthBot"
+    @State private var botHint=""
+    @State private var requestBegan=Date.distantPast
     @State private var ticket=""
     @State private var code=""
     @State private var legacy=false
@@ -101,9 +103,31 @@ struct AuthorizationFlow: View {
     }
 
     @ViewBuilder private var telegram:some View {
-        if let url=URL(string:"https://t.me/"+username),!username.isEmpty {
-            Link("Открыть бота в Telegram",destination:url)
-        } else {Text("Бот пока не подключён").foregroundStyle(.secondary)}
+        if let url=URL(string:"https://t.me/"+username+"?start=dwelgram") {
+            Link("@"+username,destination:url).accessibilityLabel("Открыть бота DwelGram в Telegram")
+        }
+        if !botHint.isEmpty {Text(botHint).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)}
+    }
+
+    private func readBot() async {
+        for attempt in 0..<3 {
+            if Task.isCancelled {return}
+            do {
+                let data=try await api("telegram/status",nil)
+                let info=try JSONDecoder().decode([String:String].self,from:data)
+                if let name=info["username"],name.range(of:"^[A-Za-z0-9_]{5,32}$",options:.regularExpression) != nil {
+                    username=name
+                    botHint=""
+                    return
+                }
+                botHint="Сервер пока не подтвердил подключение бота."
+            } catch {
+                if Task.isCancelled {return}
+                botHint="Сервер запускается или недоступен. Проверяем ещё раз…"
+            }
+            if attempt<2 {try? await Task.sleep(nanoseconds:4_000_000_000)}
+        }
+        if !Task.isCancelled {botHint="Не удалось проверить подключение. Попробуйте позже."}
     }
     private var instructions:String {
         if page==1 {return "Введите номер, полученный в боте DwelGram."}
@@ -115,6 +139,7 @@ struct AuthorizationFlow: View {
     private func requestCode() {
         guard !checking else {return}
         number=prefix+digits
+        requestBegan=Date()
         checking=true
         error=""
         Task { @MainActor in
@@ -136,6 +161,7 @@ struct AuthorizationFlow: View {
 
     private func checkCode(_ value:String) {
         guard value.count==6,!checking,page==2 else{return}
+        requestBegan=Date()
         checking=true
         error=""
         Task { @MainActor in
@@ -253,8 +279,20 @@ struct AuthorizationFlow: View {
                     number="+700000001";page=2;resendAt=Date().addingTimeInterval(60);return
                 }
                 #endif
-                if let data=try? await api("telegram/status",nil),let info=try? JSONDecoder().decode([String:String].self,from:data){username=info["username"] ?? ""}
-            }.disabled(checking).overlay { if checking { ProgressView() } }
+                await readBot()
+            }.disabled(checking).overlay {
+                if checking {
+                    TimelineView(.periodic(from:.now,by:1)) { context in
+                        VStack(spacing:12){
+                            ProgressView()
+                            if context.date.timeIntervalSince(requestBegan)>5 {
+                                Text("Ждём ответ DwelGram. После простоя серверу нужно время для запуска.")
+                                    .font(.subheadline).multilineTextAlignment(.center).frame(maxWidth:245)
+                            }
+                        }.padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))
+                    }
+                }
+            }
         }
     }
 }

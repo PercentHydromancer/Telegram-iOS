@@ -8,6 +8,19 @@ import bot
 import server
 
 
+class TelegramDelivery(unittest.TestCase):
+    @patch.dict(os.environ,BOT_TOKEN="mock")
+    @patch("bot.httpx.post")
+    def test_slow_callback_and_repeated_edit(self,post):
+        post.return_value.json.return_value={"ok":False,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}
+        self.assertFalse(bot.telegram("answerCallbackQuery",callback_query_id="test"))
+        with self.assertRaises(RuntimeError):bot.telegram("sendMessage")
+        post.return_value.json.return_value={"ok":False,"error_code":400,"description":"Bad Request: message is not modified"}
+        self.assertTrue(bot.telegram("editMessageText"))
+        post.return_value.json.return_value={"ok":False,"error_code":401}
+        with self.assertRaises(RuntimeError):bot.telegram("answerCallbackQuery")
+
+
 class DwelTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -104,6 +117,14 @@ class DwelTest(unittest.TestCase):
         msg["text"]="/start referral"
         bot.handle(self.db,{"message":msg})
         self.assertIn("reply_markup",self.telegram.call_args.kwargs)
+
+    def test_buttons_after_cold_start(self):
+        self.telegram.side_effect=[bot.httpx.ReadTimeout("cold start"),True]
+        msg=dict(chat=dict(id=14,type="private"),message_id=1)
+        bot.handle(self.db,{"callback_query":dict(message=msg,data="numbers",id="query",**{"from":{"id":14}})})
+        self.assertEqual(self.telegram.call_args.args[0],"editMessageText")
+        self.assertIn("+380",str(self.telegram.call_args.kwargs["reply_markup"]))
+        self.assertNotIn("+888",str(self.telegram.call_args.kwargs["reply_markup"]))
 
     def test_group(self):
         bot.handle(self.db, {"message":{"chat":{"id":10,"type":"group"}}})
