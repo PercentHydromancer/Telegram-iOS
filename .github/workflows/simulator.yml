@@ -1,3 +1,4 @@
+# Capture the market after separating navigation, grid and purchase confirmation.
 name: DwelGram iPhone screenshot
 on:
   push:

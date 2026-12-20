@@ -170,42 +170,69 @@ struct Market:View {
         }
         }
     }
-    var body:some View {
+    private var marketTitle:some View {
+        let title: String = model.isEmpty ? "Все NFT":model
+        return VStack(spacing:1) {
+            Text(title).font(.headline)
+            if sales != nil {
+                Text("Предложений " + String(visibleSales.count))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var walletLabel:some View {
+        let label: String = balance?.formatted() ?? "…"
+        return HStack(spacing:4) {
+            bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
+            Text(label).font(.footnote.bold()).foregroundStyle(.primary)
+            Image(systemName:"chevron.down").font(.caption2)
+        }.padding(.horizontal,10).frame(height:36).floatingCapsule()
+    }
+
+    private var walletMenu:some View {
+        Menu {
+            NavigationLink {Offers(api:api)} label:{Text("Офферы")}
+            NavigationLink {StarWallet(api:api)} label:{Text("Мои звёзды")}
+        } label:{walletLabel}
+    }
+
+    private var content:some View {
         ScrollView {
             VStack(spacing:10) {
                 if !issue.isEmpty {Text(issue).foregroundColor(.red)}
                 if let sales {grid(sales)} else if issue.isEmpty {ProgressView()}
             }.padding(.horizontal,15)
-        }.background(DGLayout.gray).navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline).searchable(text:$search,prompt:"Подарок, номер или продавец")
-        .toolbar {
-            ToolbarItem(placement:.principal){
-                VStack(spacing:1){
-                    Text(model.isEmpty ? "Все NFT":model).font(.headline)
-                    if sales != nil {Text("Предложений " + String(visibleSales.count)).font(.footnote).foregroundStyle(.secondary)}
-                }
-            }
-            ToolbarItem(placement:.navigationBarTrailing){
-                Menu {
-                    NavigationLink("Офферы"){Offers(api:api)}
-                    NavigationLink("Мои звёзды"){StarWallet(api:api)}
-                } label:{
-                    HStack(spacing:4){
-                        bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
-                        Text(balance.map{$0.formatted()} ?? "…").font(.footnote.bold()).foregroundStyle(.primary)
-                        Image(systemName:"chevron.down").font(.caption2)
-                    }.padding(.horizontal,10).frame(height:36).floatingCapsule()
-                }
-            }
-        }
+        }.background(DGLayout.gray)
+    }
 
-        .task{await refresh()}.refreshable{await refresh()}
-        .alert(item:$purchase){gift in
-            Alert(title:Text("Купить «"+gift.name+"» за "+gift.price.formatted()+" ⭐?"),
-                  message:Text("Получатель — "+displayPhone(recipient ?? userNumber)+". Для получения модели улучшите подарок в профиле."),
-                  primaryButton:.default(Text("Купить")){purchaseBase(gift)},secondaryButton:.cancel(Text("Отмена")))
-        }
-        .sheet(item:$selected,onDismiss:{Task{await refresh()}}){route in GiftDetail(route:route,api:api,recipient:recipient)}
+    private var navigation:some View {
+        content.navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .searchable(text:$search,prompt:"Подарок, номер или продавец")
+            .toolbar {
+                ToolbarItem(placement:.principal){marketTitle}
+                ToolbarItem(placement:.navigationBarTrailing){walletMenu}
+            }
+    }
+
+    private func confirmation(_ gift:StoreGift)->Alert {
+        let price=gift.price.formatted()
+        let title="Купить «"+gift.name+"» за "+price+" ⭐?"
+        let number=displayPhone(recipient ?? userNumber)
+        let message="Получатель — "+number+". Для получения модели улучшите подарок в профиле."
+        return Alert(title:Text(title),message:Text(message),
+                     primaryButton:.default(Text("Купить")){purchaseBase(gift)},
+                     secondaryButton:.cancel(Text("Отмена")))
+    }
+
+    var body:some View {
+        navigation
+            .task {await refresh()}
+            .refreshable {await refresh()}
+            .alert(item:$purchase,content:confirmation)
+            .sheet(item:$selected,onDismiss:{Task{await refresh()}}){route in
+                GiftDetail(route:route,api:api,recipient:recipient)
+            }
     }
 }
 
