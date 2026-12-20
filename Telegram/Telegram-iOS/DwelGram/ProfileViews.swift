@@ -165,33 +165,48 @@ struct ProfileDetails:View {
             }.padding(.bottom,DGLayout.cardGap).task(id:channel){messages=try? await posts(channel)}
         }
     }
+    private var numberDetails:String {
+        var lines=[String]()
+        if person.number.hasPrefix("+888") {
+            lines.append("Уникальный номер DwelGram")
+            if person.number=="+888888" {lines.append("Оценка в DwelGram — 8 493 GRAM")}
+            lines.append("Внутренний номер без регистрации на Fragment.")
+        } else {lines.append("Внутренний номер DwelGram")}
+        if let uid=person.uid {lines.append("ID "+String(uid))}
+        return lines.joined(separator:"\n")
+    }
+
+    private var phoneField:some View {
+        Button {info=true} label:{field("мобильный",displayPhone(person.number)).allowsHitTesting(false)}.buttonStyle(.plain)
+            .alert(displayPhone(person.number),isPresented:$info){
+                Button("Скопировать номер"){UIPasteboard.general.string=person.number}
+                if let uid=person.uid{Button("Скопировать ID"){UIPasteboard.general.string=String(uid)}}
+                Button("Готово",role:.cancel){}
+            } message:{Text(numberDetails)}
+    }
+    private var usernameField:some View {
+        HStack {
+            if let handle=person.handle,!handle.isEmpty {
+                Button {handleInfo=true} label:{
+                    field(person.uniqueHandle==true ? "уникальное имя пользователя":"имя пользователя","@"+handle)
+                        .foregroundColor(DGLayout.blue).allowsHitTesting(false)
+                }.buttonStyle(.plain)
+                .alert("@"+handle,isPresented:$handleInfo){
+                    Button("Скопировать"){UIPasteboard.general.string="@"+handle}
+                    Button("Готово",role:.cancel){}
+                } message:{Text(person.uniqueHandle==true ? "Уникальное имя назначено разработчиком DwelGram.":"Имя пользователя DwelGram.")}
+            }
+            else {Text("QR-код профиля");Spacer()}
+            Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:21,height:21).frame(width:44,height:44)}
+                .accessibilityLabel("Показать QR-код")
+        }.frame(minHeight:52).sheet(isPresented:$qr){ProfileQR(number:person.number)}
+    }
     private var information:some View {
         DGCard {
             VStack(spacing:0){
-                Button {info=true} label:{field("мобильный",displayPhone(person.number)).allowsHitTesting(false)}.buttonStyle(.plain)
-                    .alert(displayPhone(person.number),isPresented:$info){
-                        Button("Скопировать номер"){UIPasteboard.general.string=person.number}
-                        if let uid=person.uid{Button("Скопировать ID"){UIPasteboard.general.string=String(uid)}}
-                        Button("Готово",role:.cancel){}
-                    } message:{
-                        Text((person.number.hasPrefix("+888") ? "Уникальный номер DwelGram."+(person.number=="+888888" ? "\nОценка в DwelGram — 8 493 GRAM.":"")+"\nВнутренний номер без регистрации на Fragment." : "Внутренний номер DwelGram.")+(person.uid.map{"\nID "+String($0)} ?? ""))
-                    }
+                phoneField
                 Divider()
-                HStack {
-                    if let handle=person.handle,!handle.isEmpty {
-                        Button {handleInfo=true} label:{
-                            field(person.uniqueHandle==true ? "уникальное имя пользователя":"имя пользователя","@"+handle)
-                                .foregroundColor(DGLayout.blue).allowsHitTesting(false)
-                        }.buttonStyle(.plain)
-                        .alert("@"+handle,isPresented:$handleInfo){
-                            Button("Скопировать"){UIPasteboard.general.string="@"+handle}
-                            Button("Готово",role:.cancel){}
-                        } message:{Text(person.uniqueHandle==true ? "Уникальное имя назначено разработчиком DwelGram.":"Имя пользователя DwelGram.")}
-                    }
-                    else {Text("QR-код профиля");Spacer()}
-                    Button {qr=true} label:{bundledArt("DGQrButtonIcon").renderingMode(.template).resizable().frame(width:21,height:21).frame(width:44,height:44)}
-                        .accessibilityLabel("Показать QR-код")
-                }.frame(minHeight:52).sheet(isPresented:$qr){ProfileQR(number:person.number)}
+                usernameField
                 if let raw=person.birthday,!raw.isEmpty {Divider();field("день рождения",birthday(raw))}
                 if let warning=person.warningText {
                     Divider()

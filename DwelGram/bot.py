@@ -1,3 +1,5 @@
+import html
+import re
 import hashlib
 import os
 import secrets
@@ -6,7 +8,7 @@ import time
 import httpx
 
 PREFIXES = ("+7", "+380", "+888")
-HOME = ("Добро пожаловать в DwelGram!\n\nЧтобы войти, выберите «Номера». Введите полученный номер в приложении и подтвердите вход здесь.\n\nБот не запрашивает коды Telegram или SMS.",[[("💙 Донат","donate"),("⭐ Звёзды","stars")],[("Номера","numbers"),("Настройки","settings")]])
+HOME = ("Добро пожаловать в DwelGram!\n\nЧтобы войти, выберите «Номера». Введите полученный номер в приложении. Бот пришлёт одноразовый код DwelGram.\n\nБот не запрашивает коды Telegram или SMS.",[[("💙 Донат","donate"),("⭐ Звёзды","stars")],[("Номера","numbers"),("Настройки","settings")]])
 BACK = [[("‹ В меню", "home")]]
 
 
@@ -24,6 +26,8 @@ def connect():
     CREATE TABLE IF NOT EXISTS sessions(
       token TEXT PRIMARY KEY, account TEXT, expires INTEGER);
     CREATE TABLE IF NOT EXISTS devprompt(owner BIGINT PRIMARY KEY, expires BIGINT);
+    CREATE TABLE IF NOT EXISTS codes(ticket TEXT PRIMARY KEY, account TEXT UNIQUE, verifier TEXT NOT NULL, expires BIGINT, remaining INTEGER);
+    CREATE TABLE IF NOT EXISTS warnings(target TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT NOT NULL, actor TEXT NOT NULL, created BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS approvals(
       ticket TEXT PRIMARY KEY, account TEXT, expires INTEGER, approved INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS collectibles(
@@ -66,13 +70,52 @@ def connect():
     return db
 
 
+def is_owner(owner):
+    if not owner:
+        return False
+    # This binding applies only to the owner's hosted service. Other installations
+    # must explicitly configure their own Telegram user id.
+    if os.getenv("RENDER_SERVICE_ID") == "srv-dcj6a9btqb8s73benm00":
+        fingerprint=hashlib.sha256(("DwelGram owner/"+str(owner)).encode()).hexdigest()
+        return secrets.compare_digest(fingerprint,"25784a87f8bb9afc561e43b84106aafeacbade113733e85082419b9c84b3017f")
+    return str(owner)==os.getenv("DWEL_ADMIN_ID","")
+
+
+def unique_number(db,owner,digits):
+    if not is_owner(owner) or not re.fullmatch(r"[0-9]{3,7}",digits):
+        return "Этот номер недоступен.",BACK
+    number="+888"+digits
+    developer=digits=="888"
+    prefix="dev" if developer else "short:"+digits
+    with db:
+        created=db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?)",(number,owner,prefix)).rowcount
+        if not db.execute("SELECT 1 FROM accounts WHERE id=? AND owner=? AND prefix=?",(number,owner,prefix)).fetchone():
+            return "Номер занят. Владелец не изменён.",BACK
+        if created and developer:
+            db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",(number,number,99999999,int(time.time())))
+    title="Разработчик DwelGram" if developer else "Уникальный номер DwelGram"
+    url=os.getenv("DWEL_IPA_URL","") if developer else ""
+    link="\nСкачать IPA · "+url if url.startswith("https://") else ""
+    return title+"\n+888 "+digits+"\nВведите этот номер в DwelGram. Код входа придёт сюда."+link,[[("‹ Номера","numbers")]]+BACK
+
+
 def screen(db, owner, action):
+    if action in ("dev","short") or action.startswith("short:"):
+        if not is_owner(owner):
+            return "Доступ только для владельца DwelGram.",BACK
+        if action=="short":
+            return "Выберите +888 888 для доступа разработчика или отправьте /short и от 3 до 7 цифр, например /short 1234.",[[("+888 888","dev")]]+BACK
+        return unique_number(db,owner,"888" if action=="dev" else action[6:])
     if action=="settings":
-        return f"Настройки DwelGram · ваш Telegram ID {owner}", [[("Разработчик","dev")]]+BACK
+        return f"Настройки DwelGram · ваш Telegram ID {owner}", ([[("Разработчик","dev")]] if is_owner(owner) else [])+BACK
     if action == "numbers":
-        return ("Выбери внутренний номер DwelGram. Он работает только внутри приложения.",
-                [[(p if p != "+888" else "+888 · Анонимный", p)] for p in PREFIXES] + BACK)
+        buttons=[[(p,p)] for p in ("+7","+380")]
+        if is_owner(owner):
+            buttons.extend([[("+888 · Анонимный","+888")],[("Короткий номер","short")]])
+        return "Выберите внутренний номер DwelGram.",buttons+BACK
     if action in PREFIXES:
+        if action=="+888" and not is_owner(owner):
+            return "Выдача +888 доступна только владельцу DwelGram.",BACK
         with db:
             while True:
                 number = action + str(secrets.randbelow(90000000)+10000000)
@@ -81,7 +124,7 @@ def screen(db, owner, action):
                 if row:
                     break
         note = "Собеседник видит только внутренний номер. Бот хранит связь с Telegram ID."
-        return (f"Твой номер DwelGram\n{row[0]}\n\nВведи его в приложении и подтверди вход здесь.\n{note}",
+        return (f"Твой номер DwelGram\n{row[0]}\n\nВведите его в приложении. Код DwelGram придёт сюда.\n{note}",
                 [[("‹ Номера","numbers")]] + BACK)
     if action == "donate":
         return "Спасибо за поддержку 💙 Приём донатов пока отключён.", BACK
@@ -114,49 +157,16 @@ def handle(db, update):
             return
         telegram("answerCallbackQuery", callback_query_id=query["id"])
     owner=chat["id"]
-    if query.get("data")=="dev":
-        if str(owner)!=os.getenv("DWEL_ADMIN_ID") or not os.getenv("DWEL_DEV_PASSWORD"):
-            telegram("sendMessage",chat_id=owner,text="Доступ только для владельца DwelGram.")
-            return
-        with db:
-            db.execute("DELETE FROM devprompt WHERE owner=?",(owner,))
-            db.execute("INSERT INTO devprompt VALUES(?,?)",(owner,int(time.time())+120))
-        telegram("sendMessage",chat_id=owner,text="Введите отдельный пароль разработчика DwelGram. Не отправляйте коды или пароль Telegram.")
-        return
-    if not query and str(owner)==os.getenv("DWEL_ADMIN_ID") and not msg.get("text","").startswith("/"):
-        with db:
-            pending=db.execute("DELETE FROM devprompt WHERE owner=? AND expires>? RETURNING owner",(owner,int(time.time()))).fetchone()
-        if pending:
-            try: telegram("deleteMessage",chat_id=owner,message_id=msg["message_id"])
-            except Exception: pass
-            pin=os.getenv("DWEL_DEV_PASSWORD","")
-            if not pin or not secrets.compare_digest(pin.encode(),msg.get("text","").encode()):
-                telegram("sendMessage",chat_id=owner,text="Пароль не подходит.")
-                return
-            with db:
-                if db.execute("INSERT OR IGNORE INTO accounts VALUES(?,?,?)",("+888888",owner,"dev")).rowcount:
-                    db.execute("INSERT INTO awards(actor,account,stars,gift,created) VALUES(?,?,?,NULL,?)",("+888888","+888888",99999999,int(time.time())))
-                if not db.execute("SELECT 1 FROM accounts WHERE id=? AND owner=?",("+888888",owner)).fetchone():
-                    raise RuntimeError("Owner changed")
-            url=os.getenv("DWEL_IPA_URL","")
-            text="Номер разработчика +888 888. Подтвердите вход в этом чате."
-            if url.startswith("https://"):text+="\nСкачать IPA · "+url
-            telegram("sendMessage",chat_id=owner,text=text,protect_content=True)
-            return
     if query.get("data","").startswith("allow:"):
-        with db:
-            changed = db.execute("""UPDATE approvals SET approved=1
-                WHERE substr(ticket,1,48)=? AND expires>? AND approved=0
-                AND account IN (SELECT id FROM accounts WHERE owner=?)""",
-                (query["data"][6:],time.time(),chat["id"])).rowcount
-        telegram("editMessageText", chat_id=chat["id"], message_id=msg["message_id"],
-                 text="Вход подтверждён. Вернись в DwelGram." if changed else "Запрос недействителен.")
+        telegram("editMessageText",chat_id=owner,message_id=msg["message_id"],text="Запросите новый код входа в приложении DwelGram.")
         return
     action=query.get("data")
     if not query:
         parts=msg.get("text","").strip().split()
         command=parts[0].split("@")[0].lower() if parts else ""
         commands={"/start":"home","/help":"home","/settings":"settings","/numbers":"numbers","/stars":"stars","/donate":"donate"}
+        if command=="/short" and is_owner(owner):
+            commands[command]="short:"+parts[1] if len(parts)==2 else "short"
         if command not in commands:
             telegram("sendMessage",chat_id=owner,text="Откройте меню командой /start или получите номер через /numbers.")
             return
@@ -164,12 +174,17 @@ def handle(db, update):
     content, rows = screen(db, chat["id"], action)
     params = dict(chat_id=chat["id"], text=content, reply_markup={"inline_keyboard":[
         [dict(text=t, callback_data=a) for t,a in row] for row in rows]})
-    if action in PREFIXES:
-        number=content.splitlines()[1]
-        params["reply_markup"]["inline_keyboard"].insert(0,[{"text":"Скопировать номер","copy_text":{"text":number}}])
-        params["text"]=content.replace(number,"<code>"+number+"</code>")
-        params["parse_mode"]="HTML"
+    if action in PREFIXES or action=="dev" or action.startswith("short:"):
+        lines=content.splitlines()
+        if len(lines)>1 and lines[1].startswith("+"):
+            label=lines[1]
+            number=label.replace(" ","")
+            params["reply_markup"]["inline_keyboard"].insert(0,[{"text":"Скопировать номер","copy_text":{"text":number}}])
+            params["text"]=html.escape(content).replace(label,"<code>"+label+"</code>",1)
+            params["parse_mode"]="HTML"
+            params["protect_content"]=True
     if query:
+        params.pop("protect_content",None)
         telegram("editMessageText", message_id=msg["message_id"], **params)
     else:
         telegram("sendMessage", **params)

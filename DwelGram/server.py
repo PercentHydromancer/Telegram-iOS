@@ -31,7 +31,7 @@ rates = defaultdict(deque)
 
 
 class Number(BaseModel):
-    number: str = Field(pattern=r"^\+(?:888888|(?:7|380|888)(?:-DG-)?[0-9]{8})$")
+    number: str = Field(pattern=r"^\+(?:888[0-9]{3,7}|(?:7|380|888)(?:-DG-)?[0-9]{8})$")
 
 
 class Login(Number):
@@ -67,22 +67,48 @@ def issue(data: Number, request: Request):
                 raise HTTPException(429)
             times.append(now)
         row = db.execute("SELECT owner FROM accounts WHERE id=? AND owner IS NOT NULL", (data.number,)).fetchone()
-        if os.getenv("BOT_TOKEN") and not row:raise HTTPException(404)
-        fresh=not db.execute("SELECT 1 FROM identities WHERE account=?",(data.number,)).fetchone()
-        ticket = secrets.token_urlsafe(24)
+        if not row:
+            raise HTTPException(404)
+        ticket=secrets.token_urlsafe(24)
+        code=f"{secrets.randbelow(1000000):06d}"
+        now=int(time.time())
         with db:
-            db.execute("DELETE FROM approvals WHERE expires<=? OR account=?", (time.time(), data.number))
-            if row:
-                db.execute("INSERT INTO approvals(ticket,account,expires) VALUES(?,?,?)",
-                           (digest(ticket),data.number,time.time()+300))
-    if row:
-        try:
-            bot.telegram("sendMessage", chat_id=row[0], protect_content=True,
-                         text=f"Вход в DwelGram для {data.number}. Подтверди только свой запрос на доверенном сервере в течение 5 минут.",
-                         reply_markup={"inline_keyboard":[[{"text":"Подтвердить вход","callback_data":"allow:"+digest(ticket)[:48]}]]})
-        except Exception:
-            raise HTTPException(503) from None
-    return {"ticket":ticket,"fresh":"1" if fresh else "0"}
+            db.execute("DELETE FROM codes WHERE expires<=? OR account=?",(now,data.number))
+            db.execute("DELETE FROM approvals WHERE expires<=? OR account=?",(now,data.number))
+            db.execute("INSERT INTO codes VALUES(?,?,?,?,5)",(digest(ticket),data.number,digest(ticket+"."+code),now+300))
+    try:
+        bot.telegram("sendMessage",chat_id=row[0],protect_content=True,parse_mode="HTML",
+            text=f"Код входа в DwelGram для {data.number}\n<code>{code}</code>\n\nДействует 5 минут. Введите его только в приложении DwelGram. Никому не сообщайте код. Если вы не запрашивали вход, проигнорируйте сообщение.")
+    except Exception:
+        with closing(bot.connect()) as db,db:
+            db.execute("DELETE FROM codes WHERE ticket=?",(digest(ticket),))
+        raise HTTPException(503) from None
+    return {"ticket":ticket,"mode":"code"}
+
+
+class Code(Login):
+    code:str=Field(pattern=r"^[0-9]{6}$")
+
+
+@app.post("/code")
+def verify_code(data:Code):
+    now=int(time.time())
+    key=digest(data.ticket)
+    # Decrement and check atomically. Commit failed attempts before sending HTTP errors.
+    failure=410
+    with closing(bot.connect()) as db,db:
+        row=db.execute("""UPDATE codes SET remaining=remaining-1
+            WHERE ticket=? AND account=? AND remaining>0 AND expires>?
+            RETURNING verifier,remaining""",(key,data.number,now)).fetchone()
+        if row:
+            if secrets.compare_digest(row[0],digest(data.ticket+"."+data.code)):
+                db.execute("DELETE FROM codes WHERE ticket=?",(key,))
+                new=secrets.token_urlsafe(24)
+                db.execute("INSERT INTO approvals VALUES(?,?,?,1)",(digest(new),data.number,now+300))
+                fresh=not db.execute("SELECT 1 FROM identities WHERE account=?",(data.number,)).fetchone()
+                return {"ticket":new,"fresh":"1" if fresh else "0"}
+            failure=401 if row[1] else 429
+    raise HTTPException(failure)
 
 
 @app.post("/login")
@@ -203,7 +229,12 @@ def dialogs(authorization: str = Header("")):
             ORDER BY id DESC""",dict(user=identity(db,authorization)))
         verified = {r["address"] for r in db.execute("SELECT address FROM badges")}
         aliases = {r["target"]:r["handle"] for r in db.execute("SELECT target,handle FROM usernames WHERE assigned=1")}
-        return [dict(row,verified=row["recipient"] in verified,alias=aliases.get(row["recipient"])) for row in rows]
+        flags={r["target"]:r["kind"] for r in db.execute("SELECT target,kind FROM warnings")}
+        def decorated(row):
+            dest=row["recipient"]
+            peer=dest if row["sender"]==person or dest.startswith(("#","!")) else row["sender"]
+            return dict(row,verified=peer in verified and peer not in flags,alias=aliases.get(peer),warning=flags.get(peer))
+        return [decorated(row) for row in rows]
 
 
 class Change(BaseModel):
@@ -239,7 +270,7 @@ def logout(authorization: str = Header("")):
 def is_admin(db, number):
     if os.getenv("BOT_TOKEN") or number=="+888888":
         row=db.execute("SELECT owner FROM accounts WHERE id=? AND prefix='dev'",(number,)).fetchone()
-        return bool(row and number=="+888888" and str(row[0])==os.getenv("DWEL_ADMIN_ID"))
+        return bool(row and number=="+888888" and bot.is_owner(row[0]))
     native = os.getenv("DWEL_ADMIN_NUMBER","")
     if native:
         return number == native and bool(db.execute(
@@ -261,7 +292,7 @@ def profile(authorization: str = Header(""), number: str | None = None):
             raise HTTPException(404)
         admin = is_admin(db, target)
         gift = db.execute("SELECT serial,animation FROM collectibles WHERE account=?", (target,)).fetchone()
-        result = {"verified":bool(db.execute("SELECT 1 FROM badges WHERE address=?",(target,)).fetchone()),"uid":user_id(db,target),"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик" if admin else None,
+        result = {"verified":bool(db.execute("SELECT 1 FROM badges WHERE address=?",(target,)).fetchone()),"uid":user_id(db,target),"serial":gift[0] if gift else None,"animation":gift[1] if gift else None,"number": target, "title": "Разработчик DwelGram" if admin else None,
                 "canAdmin": admin and target == user}
         info = db.execute("SELECT name,avatar FROM identities WHERE account=?", (target,)).fetchone()
         if info:
@@ -285,9 +316,16 @@ def profile(authorization: str = Header(""), number: str | None = None):
                     result["lastSeen"]=stamp[0]
         status=db.execute("SELECT emoji FROM emoji_status WHERE account=?",(target,)).fetchone()
         if status: result["emoji"]=status[0]
-        public_name=db.execute("SELECT handle FROM usernames WHERE target=?",(target,)).fetchone()
+        warning=db.execute("SELECT kind,subject FROM warnings WHERE target=?",(target,)).fetchone()
+        if warning:
+            result["warning"]=warning[0]
+            result["verified"]=False
+            result["warningText"]=("Администрация DwelGram отметила этот аккаунт как подозрительный. Не отправляйте деньги и коды." if warning[0]=="SCAM"
+                else f"По оценке администрации DwelGram, этот аккаунт выдаёт себя за {warning[1]}.")
+        public_name=db.execute("SELECT handle,assigned FROM usernames WHERE target=?",(target,)).fetchone()
         if public_name:
             result["handle"]=public_name[0]
+            if public_name[1]:result["uniqueHandle"]=True
         result["collection"] = [dict(serial=a,name=g,variant=v,code=gift_code(db,a)) for a,g,v in db.execute(
             "SELECT id,gift,variant FROM awards JOIN upgrades ON award=id WHERE account=? ORDER BY id DESC",(target,))]
         if not result["collection"]:
@@ -442,6 +480,7 @@ class BotChoice(BaseModel):
 @app.post("/bot/number")
 def issue_number(data: BotChoice, request: Request):
     if os.getenv("BOT_TOKEN"):raise HTTPException(404)
+    if data.prefix=="+888":raise HTTPException(403)
     limit_auth(request,"number",10)
     with closing(bot.connect()) as db, db:
         return bot.reserve(db,data.prefix)
@@ -456,6 +495,7 @@ def lookup(data: Number, request: Request):
 
 @app.post("/register")
 def register(data: Signup, request: Request):
+    if data.prefix=="+888" or os.getenv("BOT_TOKEN"):raise HTTPException(403)
     limit_auth(request,"register",5)
     if data.number and (not data.number.startswith(data.prefix) or not data.name.strip()):
         raise HTTPException(422)
@@ -647,6 +687,29 @@ def verify_channel(data:ChannelBadge,authorization:str=Header("")):
         db.execute("DELETE FROM badges WHERE address=?",(data.channel,))
         if data.enabled:
             db.execute("INSERT INTO badges VALUES(?,?)",(data.channel,admin))
+        return {"ok":True}
+
+
+class WarningUpdate(BaseModel):
+    target:str=Field(min_length=2,max_length=40)
+    kind:Literal["SCAM","FAKE",""]
+    subject:str=Field(default="",max_length=64)
+
+
+@app.post("/admin/warning")
+def set_warning(data:WarningUpdate,authorization:str=Header("")):
+    with closing(bot.connect()) as db,db:
+        admin=identity(db,authorization)
+        if not is_admin(db,admin) or admin==data.target:
+            raise HTTPException(403)
+        if not db.execute("SELECT 1 FROM accounts WHERE id=?",(data.target,)).fetchone():
+            raise HTTPException(404)
+        subject=data.subject.strip()
+        if data.kind=="FAKE" and (not subject or not subject.isprintable()):
+            raise HTTPException(422)
+        db.execute("DELETE FROM warnings WHERE target=?",(data.target,))
+        if data.kind:
+            db.execute("INSERT INTO warnings VALUES(?,?,?,?,?)",(data.target,data.kind,subject if data.kind=="FAKE" else "",admin,int(time.time())))
         return {"ok":True}
 
 

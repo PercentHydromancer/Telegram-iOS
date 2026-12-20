@@ -24,29 +24,32 @@ class DwelTest(unittest.TestCase):
         server.rates.clear()
 
 
-    def number(self, owner, prefix="+888"):
+    def number(self, owner, prefix="+7"):
         return bot.screen(self.db, owner, prefix)[0].splitlines()[1]
 
     def ticket(self, owner, number):
-        ticket = self.client.post("/approve",json=dict(number=number)).json()["ticket"]
+        response=self.client.post("/approve",json=dict(number=number)).json()
+        self.assertEqual(response["mode"],"code")
         params = self.telegram.call_args.kwargs
         self.assertEqual(params["chat_id"],owner)
-        self.callback = params["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
-        self.assertLessEqual(len(self.callback),64)
-        return ticket
+        self.assertNotIn("reply_markup",params)
+        self.code=re.search(r"<code>([0-9]{6})</code>",params["text"])[1]
+        return response["ticket"]
 
-    def allow(self, owner):
-        bot.handle(self.db,{"callback_query":{"data":self.callback,"id":"a","from":{"id":owner},
-            "message":{"message_id":12,"chat":{"type":"private","id":owner}}}})
+    def verified(self,owner,number):
+        fields=dict(number=number,ticket=self.ticket(owner,number))
+        self.assertEqual(self.client.post("/login",json=fields).status_code,401)
+        result=self.client.post("/code",json=dict(**fields,code=self.code)).json()
+        return dict(number=number,ticket=result["ticket"])
 
     def auth(self, owner):
         number = self.number(owner)
-        fields = dict(number=number,ticket=self.ticket(owner,number))
-        self.allow(owner)
+        fields=self.verified(owner,number)
         token = self.client.post("/login",json=fields).json()["token"]
         self.assertEqual(self.client.post("/login",json=fields).status_code,401)
         return {"Authorization":"Bearer "+token}
 
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10")
     def test_menu(self):
         bot.handle(self.db, {"message":{"text":"/start","chat":{"id":10,"type":"private"}}})
         rows = self.telegram.call_args.kwargs["reply_markup"]["inline_keyboard"]
@@ -92,7 +95,7 @@ class DwelTest(unittest.TestCase):
         msg=dict(chat=dict(id=14,type="private"),message_id=1,text="/numbers")
         bot.handle(self.db,{"message":msg})
         self.assertIn("номер",self.telegram.call_args.kwargs["text"])
-        bot.handle(self.db,{"callback_query":dict(message=msg,data="+888",id="query",**{"from":{"id":14}})})
+        bot.handle(self.db,{"callback_query":dict(message=msg,data="+7",id="query",**{"from":{"id":14}})})
         answer=self.telegram.call_args.kwargs
         self.assertEqual(answer["reply_markup"]["inline_keyboard"][0][0]["copy_text"]["text"],self.number(14))
         msg["text"]="Привет"
@@ -110,12 +113,61 @@ class DwelTest(unittest.TestCase):
         n = self.number(1)
         fields = dict(number=n,ticket=self.ticket(1,n))
         self.assertEqual(self.client.post("/approve",json=dict(number=n)).status_code,429)
-        self.allow(2)
+        wrong="000000" if self.code!="000000" else "111111"
+        self.assertEqual(self.client.post("/code",json=dict(**fields,code=wrong)).status_code,401)
         self.assertEqual(self.client.post("/login",json=fields).status_code,401)
-        self.allow(1)
+        verified=self.client.post("/code",json=dict(**fields,code=self.code)).json()
+        self.assertEqual(self.client.post("/code",json=dict(**fields,code=self.code)).status_code,410)
+        self.assertNotEqual(fields["ticket"],verified["ticket"])
         with self.db:
             self.db.execute("UPDATE approvals SET expires=0")
-        self.assertEqual(self.client.post("/login",json=fields).status_code,401)
+        self.assertEqual(self.client.post("/login",json=dict(number=n,ticket=verified["ticket"])).status_code,401)
+
+    def test_attempts_and_expiration(self):
+        n=self.number(10)
+        fields=dict(number=n,ticket=self.ticket(10,n))
+        wrong="000000" if self.code!="000000" else "111111"
+        for status in (401,401,401,401,429):
+            self.assertEqual(self.client.post("/code",json=dict(**fields,code=wrong)).status_code,status)
+        self.assertEqual(self.client.post("/code",json=dict(**fields,code=self.code)).status_code,410)
+        server.rates.clear()
+        fields["ticket"]=self.ticket(10,n)
+        with self.db:self.db.execute("UPDATE codes SET expires=0")
+        self.assertEqual(self.client.post("/code",json=dict(**fields,code=self.code)).status_code,410)
+
+    @patch.dict(os.environ,BOT_TOKEN="test-only",DWEL_ADMIN_ID="10")
+    def test_restricted_numbers(self):
+        for action in ("+888","short:777","dev","short:888"):
+            bot.screen(self.db,11,action)
+        self.assertFalse(self.db.execute("SELECT id FROM accounts").fetchone())
+        self.assertNotIn("+888",str(bot.screen(self.db,11,"numbers")))
+        self.assertIn("+888",str(bot.screen(self.db,10,"numbers")))
+        bot.handle(self.db,{"message":dict(text="/short 1234",chat=dict(id=10,type="private"))})
+        self.assertEqual(self.telegram.call_args.kwargs["reply_markup"]["inline_keyboard"][0][0]["copy_text"]["text"],"+8881234")
+        self.assertFalse(server.is_admin(self.db,"+8881234"))
+        self.verified(10,"+8881234")
+        with self.db:self.db.execute("INSERT INTO accounts VALUES(?,?,?)",("+88812345678",11,"+888"))
+        self.verified(11,"+88812345678")
+        self.assertFalse(server.is_admin(self.db,"+88812345678"))
+
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
+    def test_moderation(self):
+        a,b=self.auth(10),self.auth(11)
+        target=self.number(11)
+        def warn(h,k,subject=""):
+            return self.client.post("/admin/warning",headers=h,json=dict(target=target,kind=k,subject=subject)).status_code
+        self.assertEqual(warn(b,"SCAM"),403)
+        self.assertEqual(warn(a,"FAKE"),422)
+        self.assertEqual(warn(a,"FAKE","службу поддержки"),200)
+        self.assertEqual(self.client.post("/messages",headers=b,json=dict(number=self.number(10),body="Привет")).status_code,200)
+        self.assertEqual(self.client.get("/dialogs",headers=a).json()[0]["warning"],"FAKE")
+        self.assertIn("службу поддержки",self.client.get("/profile",headers=b).json()["warningText"])
+        self.assertEqual(warn(a,"SCAM"),200)
+        self.assertEqual(self.client.get("/profile",headers=b).json()["warning"],"SCAM")
+        self.assertEqual(warn(a,""),200)
+        self.assertNotIn("warning",self.client.get("/profile",headers=b).json())
+        self.assertEqual(self.client.post("/admin/username",headers=a,json=dict(target=target,handle="X")).status_code,200)
+        self.assertTrue(self.client.get("/profile",headers=b).json()["uniqueHandle"])
 
     def test_chat(self):
         a,b,c = [self.auth(i) for i in range(3)]
@@ -131,14 +183,14 @@ class DwelTest(unittest.TestCase):
     def test_owner(self):
         admin, other = self.auth(12345), self.auth(67890)
         n = self.number(12345)
-        with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+888"):
+        with patch.dict(os.environ, DWEL_ADMIN_ID="12345", DWEL_ADMIN_PREFIX="+7"):
             mine = self.client.get("/profile",headers=admin).json()
             gift = dict(verified=False,gifts=[],uid=mine["uid"],serial=mine["serial"],animation=mine["animation"])
             self.assertTrue(gift["serial"])
             self.assertEqual(mine,
-                             dict(**gift,gramCents=1000,ordinary=[],stars=0,number=n,title="Разработчик",canAdmin=True))
+                             dict(**gift,gramCents=1000,ordinary=[],stars=0,number=n,title="Разработчик DwelGram",canAdmin=True))
             public = self.client.get("/profile",headers=other,params={"number":n})
-            self.assertEqual(public.json(),dict(**gift,number=n,title="Разработчик",canAdmin=False))
+            self.assertEqual(public.json(),dict(**gift,number=n,title="Разработчик DwelGram",canAdmin=False))
             self.assertEqual(self.client.get("/admin/stats",headers=other,params={"number":n}).status_code,403)
             self.assertEqual(self.client.get("/admin/stats",headers=admin).json(),dict(accounts=2,messages=0))
             self.assertEqual(self.client.get("/profile").status_code,401)
@@ -167,7 +219,7 @@ class DwelTest(unittest.TestCase):
         with patch("bot.secrets.randbelow",return_value=78394939):
             self.assertEqual(self.number(111,"+7"),"+788394939")
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_awards(self):
         admin,other=self.auth(10),self.auth(11)
         def me(h):
@@ -183,7 +235,7 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.post("/admin/award",headers=admin,json=data).status_code,200)
         self.assertEqual(me(admin)["stars"],20)
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_spaces(self):
         a,b,c=[self.auth(i) for i in [10,11,12]]
         room=dict(name="Чат",members=self.number(11))
@@ -198,7 +250,7 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"ответ")
         self.assertEqual(len(self.client.get("/messages",headers=a).json()),2)
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_channel(self):
         a,b,c=[self.auth(i) for i in [10,11,12]]
         room=dict(name="Новости",members=self.number(11),channel=True)
@@ -231,11 +283,11 @@ class DwelTest(unittest.TestCase):
 
     @patch.dict(os.environ,DWEL_NATIVE_ONLY="1")
     def test_native(self):
-        data=dict(prefix="+888",password="test-only-secret-1234")
-        data.update(self.client.post("/bot/number",json={"prefix":"+888"}).json(),name="Имя")
+        data=dict(prefix="+7",password="test-only-secret-1234")
+        data.update(self.client.post("/bot/number",json={"prefix":"+7"}).json(),name="Имя")
         account=self.client.post("/register",json=data).json()
         n=account["number"]
-        self.assertRegex(n,r"^\+888[0-9]{8}$")
+        self.assertRegex(n,r"^\+7[0-9]{8}$")
         auth={"Authorization":"Bearer "+account["token"]}
         self.assertEqual(self.client.get("/profile",headers=auth).json()["stars"],0)
         self.assertEqual(self.client.post("/approve",json={"number":n}).status_code,404)
@@ -247,7 +299,8 @@ class DwelTest(unittest.TestCase):
         self.telegram.assert_not_called()
 
     def test_unified_registration(self):
-        for prefix in ("+7","+380","+888"):
+        self.assertEqual(self.client.post("/bot/number",json={"prefix":"+888"}).status_code,403)
+        for prefix in ("+7","+380"):
             reserved = self.client.post("/bot/number",json={"prefix":prefix}).json()
             phone = {"number":reserved["number"]}
             self.assertEqual(self.client.post("/lookup",json=phone).json(),{"exists":False})
@@ -276,7 +329,7 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.post("/register",json=data).status_code,403)
         self.assertEqual(self.client.post("/lookup",json={"number":choice["number"]}).json(),{"exists":False})
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_edit_upgrade(self):
         a,b=self.auth(10),self.auth(11)
         body=dict(name="Анна",handle="anna",birthday="2000-01-01",bio="Привет")
@@ -317,7 +370,7 @@ class DwelTest(unittest.TestCase):
         self.client.post("/change",headers=a,json={"id":msg["id"]})
         self.assertEqual(self.client.get(path,headers=b).status_code,404)
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_gift_transfer(self):
         a,b=self.auth(10),self.auth(11)
         def profile(h):return self.client.get("/profile",headers=h).json()
@@ -353,7 +406,7 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(self.client.post("/botfather/rotate",headers=a,json=info).status_code,200)
         self.assertEqual(self.client.get("/bot/v1/getMe",headers=key).status_code,401)
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_badges_and_handles(self):
         a,b=self.auth(10),self.auth(11)
         self.client.post("/spaces",headers=a,json=dict(name="News",channel=True,members=self.number(11)))
@@ -401,7 +454,7 @@ class DwelTest(unittest.TestCase):
             self.assertEqual(self.client.post("/calls/join",headers=h,json={"id":item["id"]}).status_code,status)
         self.assertTrue(history(a)[0]["joined"])
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_listing(self):
         a,b=self.auth(10),self.auth(11)
         def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
@@ -446,7 +499,7 @@ class DwelTest(unittest.TestCase):
         post("messages",b,number="@"+name,body="не команда")
         self.assertEqual(self.client.get("/messages",headers=b).json()[-1]["body"],"не команда")
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_shop_offer_and_links(self):
         a,b,c=self.auth(10),self.auth(11),self.auth(12)
         def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
@@ -494,7 +547,7 @@ class DwelTest(unittest.TestCase):
         events=self.client.get("/bot/v1/getUpdates",headers=key).json()["result"]
         self.assertEqual([x["message"]["text"] for x in events][-2:],["/start gift123",text])
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_upgrade_exact_serial(self):
         a,b=self.auth(10),self.auth(11)
         def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
@@ -505,7 +558,7 @@ class DwelTest(unittest.TestCase):
         self.assertEqual(post("gifts/info",b,ref=one["code"]).json()["variant"],"Обычный")
         self.assertNotEqual(post("gifts/info",b,ref=two["code"]).json()["variant"],"Обычный")
 
-    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+888")
+    @patch.dict(os.environ,DWEL_ADMIN_ID="10",DWEL_ADMIN_PREFIX="+7")
     def test_delivery_is_not_a_pasted_link(self):
         a,b=self.auth(10),self.auth(11)
         def post(path,h,**values):return self.client.post("/"+path,headers=h,json=values)
@@ -522,7 +575,7 @@ class DwelTest(unittest.TestCase):
         self.assertTrue(info["mine"])
         self.assertIn(info["variant"],server.CATALOG["colors"])
 
-    @patch.dict(os.environ,BOT_TOKEN="test-only",DWEL_ADMIN_ID="10",DWEL_DEV_PASSWORD="test-only-password",DWEL_NATIVE_ONLY="1")
+    @patch.dict(os.environ,BOT_TOKEN="test-only",DWEL_ADMIN_ID="10",DWEL_NATIVE_ONLY="1")
     def test_owner_access(self):
         def event(owner,action):
             msg=dict(chat=dict(id=owner,type="private"),message_id=1,text=action)
@@ -532,15 +585,11 @@ class DwelTest(unittest.TestCase):
             return self.client.post("/telegram/update",json=update,headers={"X-Telegram-Bot-Api-Secret-Token":server.webhook_secret()})
         self.assertEqual(self.client.post("/telegram/update",json={}).status_code,403)
         event(11,"dev")
-        event(11,"test-only-password")
         self.assertFalse(self.db.execute("SELECT id FROM accounts WHERE prefix='dev'").fetchone())
         for _ in range(2):
             event(10,"dev")
-            event(10,"test-only-password")
         n="+888888"
-        pending=self.ticket(10,n)
-        self.allow(10)
-        token=self.client.post("/login",json=dict(number=n,ticket=pending)).json()["token"]
+        token=self.client.post("/login",json=self.verified(10,n)).json()["token"]
         h={"Authorization":"Bearer "+token}
         profile=self.client.get("/profile",headers=h).json()
         self.assertTrue(profile["canAdmin"])
