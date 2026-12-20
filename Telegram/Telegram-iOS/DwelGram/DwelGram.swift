@@ -852,9 +852,7 @@ struct Messenger: View {
                     token="simulator-preview"
                     if mode=="-DwelSampleprofile" {profile=me}
                     if mode=="-DwelSamplewarning" {
-                        var sample=peers["+700000001"]
-                        sample?.name="Демо";sample?.surname=nil
-                        sample?.warning="FAKE";sample?.warningText="Этот аккаунт выдаёт себя за службу поддержки. Метка установлена администрацией DwelGram."
+                        let sample=DwelProfile(number:"+700000001",name:"Демо",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,warning:"FAKE",warningText:"Этот аккаунт выдаёт себя за службу поддержки. Метка установлена администрацией DwelGram.")
                         profile=sample
                     }
                     editor=mode=="-DwelSampleedit" || mode=="-DwelSamplebirthday"
