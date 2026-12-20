@@ -74,12 +74,12 @@ struct ThreadScreen: View {
         HStack(spacing:8) {
             GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
             Spacer(minLength:0)
-            Button {if address.hasPrefix("+"){showProfile()}} label:{
+            Button {showProfile()} label:{
                 VStack(spacing:0){
                     HStack(spacing:4){Text(peerName).font(.system(size:16,weight:.semibold));if verified {BadgeMark()}}
                     if !subtitle.isEmpty {Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary)}
                 }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal,15).frame(minWidth:110,minHeight:44).floatingCapsule()
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).allowsHitTesting(address.hasPrefix("+"))
             Spacer(minLength:0)
             if isSpace {
                 Menu{
@@ -89,9 +89,9 @@ struct ThreadScreen: View {
             } else if !isBot && address != user {
                 GlassControl(system:"phone",label:"Позвонить"){callPrompt=true}
             }
-            Button {if address.hasPrefix("+"){showProfile()}} label:{
+            Button {showProfile()} label:{
                 Portrait(name:peerName,avatar:avatar,side:40,identity:address).overlay(Circle().stroke(.white,lineWidth:2))
-            }.disabled(!address.hasPrefix("+"))
+            }.allowsHitTesting(address.hasPrefix("+"))
         }.padding(.horizontal,16).frame(height:52)
     }
     let fetch: (Int?) async throws -> [Letter]
@@ -138,6 +138,7 @@ struct ThreadScreen: View {
     @State private var editing: Int?
     @State private var feedback = ""
     @State private var sending = false
+    @State private var loaded = false
     @State private var more = false
     @State private var generation = 0
     @State private var nearEnd=true
@@ -168,6 +169,7 @@ struct ThreadScreen: View {
         do {
             let page = try await fetch(older ? messages.first?.id : nil)
             guard current == generation, !Task.isCancelled else { return }
+            loaded=true
             let inserting = !older && !messages.isEmpty && (page.last?.id ?? 0) > (messages.last?.id ?? 0)
             if inserting && animated && page.contains(where:{$0.sender==user && $0.id>(messages.last?.id ?? 0)}) {
                 withAnimation(.easeInOut(duration:0.52)){wallpaperPhase += 1}
@@ -229,7 +231,7 @@ struct ThreadScreen: View {
             }
             if let excerpt=item.excerpt {
                 VStack(alignment:.leading,spacing:2) {
-                    Text(item.author==user ? "Вы" : displayPhone(item.author ?? address)).font(.subheadline.bold()).foregroundColor(mine ? .green : .orange)
+                    Text(item.author==user ? "Вы" : item.author==address ? peerName : displayPhone(item.author ?? address)).font(.subheadline.bold()).foregroundColor(mine ? .green : .orange)
                     Text(excerpt.isEmpty ? "Фотография" : excerpt).lineLimit(2).font(.subheadline)
                 }.padding(6).background((mine ? Color.green : .orange).opacity(0.13))
                 .overlay(alignment:.leading){Rectangle().fill(mine ? Color.green : .orange).frame(width:3)}.clipShape(RoundedRectangle(cornerRadius:5))
@@ -364,7 +366,12 @@ struct ThreadScreen: View {
                     }.padding(.horizontal,10).padding(.vertical,8).frame(minHeight:geometry.size.height,alignment:.bottom)
                 }
                 .onChange(of: messages.last?.id) { id in
-                    if id != nil && (nearEnd || messages.last?.sender==user) { reader.scrollTo("end", anchor: .bottom) }
+                    if id != nil && (nearEnd || messages.last?.sender==user) {
+                        reader.scrollTo("end", anchor: .bottom)
+                    }
+                }
+                .onChange(of:geometry.size.height){ _ in
+                    if nearEnd || typing || emojiShown {reader.scrollTo("end",anchor:.bottom)}
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .overlay(alignment:.bottomTrailing) {
@@ -379,7 +386,14 @@ struct ThreadScreen: View {
 
             }
             }
-            if isBot && messages.isEmpty {
+            if isBot && messages.isEmpty && !loaded {
+                if feedback.isEmpty {ProgressView().padding()}
+                else {
+                    Text(feedback).font(.footnote).padding(10).background(.regularMaterial,in:Capsule())
+                    Button("Повторить"){feedback="";Task {await load()}}.padding(10).floatingCapsule()
+                }
+            } else if isBot && messages.isEmpty {
+                if !feedback.isEmpty {Text(feedback).font(.footnote).padding(10).background(.regularMaterial,in:Capsule())}
                 Button {publish("/start")} label:{
                     Text("Запустить").font(.headline).frame(maxWidth:.infinity,minHeight:48).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
                 }.disabled(sending).padding(.horizontal,16).padding(.bottom,5)

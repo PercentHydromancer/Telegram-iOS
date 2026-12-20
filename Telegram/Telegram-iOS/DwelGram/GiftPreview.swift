@@ -22,8 +22,16 @@ struct GiftPreview: View {
         if path=="stars/history" {return Data("[]".utf8)}
         if path=="bots/app" {return Data("{\"url\":\"https://dwelgram-mobile-api.onrender.com/mini\"}".utf8)}
         if path=="profile" {return Data("{\"number\":\"+88800000001\",\"canAdmin\":false,\"stars\":0}".utf8)}
-        let items:[[String:Any]]=StoreGift.collections.prefix(12).enumerated().map { i,g in
-            ["serial":586+i,"name":g.name,"seller":"Демо","mine":false,"price":360+i*5,"ref":sample,"code":String(sample.prefix(29))+String(format:"%03x",i),"issued":12,"variant":["Strawberry","Deep Cyan","Emerald","Lavender"][i%4]]
+        let colors = ["Strawberry","Deep Cyan","Emerald","Lavender"]
+        var items = [[String:Any]]()
+        for (i, gift) in StoreGift.collections.prefix(12).enumerated() {
+            let code = String(sample.prefix(29)) + String(format:"%03x",i)
+            let fields: [String:Any] = [
+                "serial":586+i, "name":gift.name, "seller":"Демо", "mine":false,
+                "price":360+i*5, "ref":sample, "code":code, "issued":12,
+                "variant":colors[i % colors.count]
+            ]
+            items.append(fields)
         }
         if path=="gifts/info" {return try JSONSerialization.data(withJSONObject:items[0])}
         return try JSONSerialization.data(withJSONObject:items)

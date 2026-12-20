@@ -20,6 +20,7 @@ struct DwelSticker:View {
 
 private struct VideoSticker:UIViewRepresentable {
     let name:String
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @AppStorage("dwelMotion") private var motion=true
     func makeUIView(context:Context)->UIImageView {
         let view=UIImageView()
@@ -37,8 +38,8 @@ private struct VideoSticker:UIViewRepresentable {
         return view
     }
     func updateUIView(_ view:UIImageView,context:Context) {
-        if motion && !view.isAnimating {view.startAnimating()}
-        if !motion {view.stopAnimating()}
+        if motion && !reduce && !view.isAnimating {view.startAnimating()}
+        if !motion || reduce {view.stopAnimating()}
     }
     static func dismantleUIView(_ view:UIImageView,coordinator:()) {view.stopAnimating();view.animationImages=nil}
 }

@@ -13,6 +13,8 @@ struct BotFather:View {
     @State private var bots:[ManagedBot]=[]
     var owner:String=""
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     @State private var started=false
     @State private var input=""
     @State private var history=[String]()
@@ -24,8 +26,8 @@ struct BotFather:View {
         let command=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !command.isEmpty,!working else{return}
         input="";errorText="";key=""
-        withAnimation(.spring(response:0.31,dampingFraction:0.84)){
-            phaseIndex+=1
+        withAnimation(motion && !reduce ? .spring(response:0.31,dampingFraction:0.84):nil){
+            if motion && !reduce {phaseIndex+=1}
             if !started {UserDefaults.standard.set(true,forKey:startKey);started=true}
             history.append(">"+command)
             switch command.lowercased() {
@@ -86,6 +88,7 @@ struct BotFather:View {
                 key=result["token"] ?? ""
                 issued=result["username"] ?? ""
                 history.append("Готово! Ключ для "+issued+" создан.")
+                manage=true
                 copied=false
                 label="";username="";creating=false
                 try await reload()

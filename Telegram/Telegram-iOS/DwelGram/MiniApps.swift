@@ -46,7 +46,7 @@ struct BotActions:View {
     @State private var show=false
     @State private var issue=""
     var body:some View {
-        Group {
+        VStack(alignment:.leading,spacing:0) {
             if link != nil {
                 Button {confirm=true} label:{
                     HStack(spacing:6){Image(systemName:"app.badge");Text("Открыть мини-приложение").fontWeight(.medium)}

@@ -8,7 +8,23 @@ private let motionCache:NSCache<NSString,Lottie.Animation> = {
     return cache
 }()
 
+private let motionDecoders:OperationQueue = {
+    let queue=OperationQueue()
+    queue.name="org.dwelgram.animations"
+    queue.maxConcurrentOperationCount=2
+    queue.qualityOfService = .userInitiated
+    return queue
+}()
+
 struct DwelMotion: UIViewRepresentable {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    final class Coordinator {
+        var request:Operation?
+        var name=""
+        var play=false
+        deinit {request?.cancel()}
+    }
+    func makeCoordinator()->Coordinator {Coordinator()}
     @AppStorage("dwelMotion") private var motion = true
     let name: String
     func makeUIView(context: Context) -> AnimationView {
@@ -25,15 +41,7 @@ struct DwelMotion: UIViewRepresentable {
             view.layer.cornerRadius=9
             view.clipsToBounds=true
         }
-        if let cached=motionCache.object(forKey:name as NSString) {
-            view.animation=cached
-        } else if let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"Animations"),
-                  let bytes=try? Data(contentsOf:url),
-                  let decoded=try? JSONDecoder().decode(Lottie.Animation.self,from:bytes) {
-            motionCache.setObject(decoded,forKey:name as NSString)
-            view.animation=decoded
-        }
-        if motion {view.play()} else {view.currentProgress=0.5}
+        view.backgroundBehavior = .pauseAndRestore
         return view
     }
     @available(iOS 16.0, *)
@@ -42,14 +50,47 @@ struct DwelMotion: UIViewRepresentable {
         return CGSize(width: proposal.width ?? side, height: side)
     }
     func updateUIView(_ uiView: AnimationView, context: Context) {
-        if motion {
-            if !uiView.isAnimationPlaying { uiView.play() }
+        let state=context.coordinator
+        state.play=motion && !reduce
+        if state.name != name {
+            state.request?.cancel()
+            state.name=name
+            uiView.stop()
+            uiView.animation=nil
+            if let cached=motionCache.object(forKey:name as NSString) {
+                uiView.animation=cached
+            } else {
+                let key=name
+                let request=BlockOperation()
+                request.addExecutionBlock { [weak uiView, weak request, weak state] in
+                    guard request?.isCancelled==false,
+                          let url=Bundle.main.url(forResource:key,withExtension:"json",subdirectory:"Animations"),
+                          let bytes=try? Data(contentsOf:url),
+                          let animation=try? JSONDecoder().decode(Lottie.Animation.self,from:bytes) else{return}
+                    motionCache.setObject(animation,forKey:key as NSString)
+                    DispatchQueue.main.async { [weak uiView, weak state, weak request] in
+                        guard let state,let uiView,let request,state.request === request,!request.isCancelled else{return}
+                        uiView.animation=animation
+                        if state.play {uiView.play()} else {uiView.currentProgress=0.5}
+                    }
+                }
+                state.request=request
+                motionDecoders.addOperation(request)
+            }
+        }
+        guard uiView.animation != nil else{return}
+        if state.play {
+            if !uiView.isAnimationPlaying {uiView.play()}
         } else {
             uiView.pause()
-            uiView.currentProgress = 0.5
+            uiView.currentProgress=0.5
         }
     }
-    static func dismantleUIView(_ uiView: AnimationView, coordinator: ()) { uiView.stop() }
+    static func dismantleUIView(_ uiView: AnimationView, coordinator: Coordinator) {
+        coordinator.request?.cancel()
+        uiView.stop()
+        uiView.animation=nil
+    }
 }
 
 struct MotionGallery: View {
