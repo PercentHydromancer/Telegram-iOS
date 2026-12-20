@@ -75,7 +75,7 @@ jobs:
           xcrun simctl io "$id" screenshot stickers.png
           sips -Z 1050 stickers.png --out "$RUNNER_TEMP/stickers.png"
           base64 -i "$RUNNER_TEMP/stickers.png" -b 4000 | sed "s/^/SCREEN-stickers-/"
-          for mode in contacts calls dialogs settings edit birthday profile status market options shop gift bot mini confirm transfer stars; do
+          for mode in contacts calls dialogs settings edit birthday profile status market options shop gift bot mini confirm transfer stars father variants; do
             xcrun simctl terminate "$id" org.dwelgram.mobile
             xcrun simctl launch "$id" org.dwelgram.mobile "-DwelSample$mode" -AppleLocale ru_RU -AppleLanguages '(ru)'
             # A slow cold launch can briefly show just the simulator status bar.
@@ -114,3 +114,5 @@ jobs:
             confirm.png
             transfer.png
             stars.png
+            father.png
+            variants.png

@@ -44,14 +44,19 @@ struct GiftIcon:View {
 extension Sale {
     var item:StoreGift? {StoreGift.byName[name]}
     var palette:[Int] {GiftCatalog.shared.colors[variant] ?? [0x51b2ef,0x2084cf,0x045593,0xd4efff]}
-    var pattern:String {item?.symbol ?? "—"}
-    var model:String {item?.model ?? name}
+    var pattern:String {selectedSymbol?.first ?? item?.symbol ?? "—"}
+    var model:String {selectedModel?.first ?? item?.model ?? name}
 }
 
 @available(iOS 16.0,*)
 struct GiftSurface:View {
     let sale:Sale
     var compact=false
+    @State private var downloaded:UIImage?
+    @ViewBuilder private func pattern(_ item:StoreGift,_ colors:[Int])->some View {
+        let image=downloaded.map{Image(uiImage:$0)} ?? bundledArt("symbol"+item.key)
+        image.renderingMode(.template).resizable().scaledToFit().frame(width:compact ? 14:25,height:compact ? 14:25).foregroundColor(Color(dgRGB:colors[2]))
+    }
     var body:some View {
         let c=sale.palette
         return ZStack {
@@ -68,10 +73,16 @@ struct GiftSurface:View {
                         }
                     }
                 } symbols:{
-                    bundledArt("symbol"+item.key).renderingMode(.template).resizable().scaledToFit().frame(width:compact ? 14:25,height:compact ? 14:25).foregroundColor(Color(dgRGB:c[2])).tag(0)
+                    pattern(item,c).tag(0)
                 }
             }
-        }.clipped()
+        }.clipped().task(id:sale.pattern) {
+            downloaded=nil
+            if let gift=sale.item,gift.symbol != nil,sale.pattern != gift.symbol,let url=GiftVariantIndex.media(gift.name,sale.pattern,symbol:true) {
+                let image=try? await VariantDownloads.image(url)
+                if !Task.isCancelled {downloaded=image}
+            }
+        }
     }
 }
 
@@ -104,7 +115,7 @@ struct TransferCard:View {
         let unique=gift.variant != "Обычный"
         let sender=letter.giver.flatMap{$0.isEmpty ? nil:$0} ?? displayPhone(letter.sender)
         return VStack(spacing:4) {
-            GiftIcon(name:gift.name,upgraded:unique,side:136)
+            EditionArt(sale:gift,side:136)
             Text("Подарок от "+sender).font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.65)
             Text(gift.name+" #"+gift.displayID).font(.system(size:13,weight:.medium)).foregroundColor(Color(dgRGB:gift.palette[3]))
             if unique {fields(gift)}
@@ -118,7 +129,7 @@ struct TransferCard:View {
                     Text("подарок").font(.system(size:10,weight:.semibold)).foregroundColor(.white).rotationEffect(.degrees(45)).offset(x:7,y:-6)
                 }.frame(width:55,height:55).offset(x:2,y:-2)
             }
-        }.padding(4).background(.black.opacity(0.12),in:RoundedRectangle(cornerRadius:24))
+        }.padding(4).background(Color(dgRGB:0x419442).opacity(0.72),in:RoundedRectangle(cornerRadius:24))
     }
     var body:some View {
         VStack(spacing:6) {

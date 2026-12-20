@@ -3,8 +3,10 @@ import ImageIO
 
 struct DwelSticker:View {
     static let names=["sticker_lottie","DGVideo","DGRaster","sticker","DGClip","Celebrate","Cake","Diamond","GiftUnpack","GiftUpgraded","HandWaveEmoji","TwoFactorSetupMonkeyIdle","Dice_Rolling","Football_Bouncing","Basketball_Bouncing","PremiumStar"]
+    static let gifts=StoreGift.all.map{"gift"+$0.key}
+    static let models=StoreGift.collections.map{"model"+$0.key}
     static func message(_ name:String)->String {"[DwelGram:sticker:"+name+"]"}
-    private static let identifiers=Dictionary(uniqueKeysWithValues:names.map{(message($0),$0)})
+    private static let identifiers=Dictionary(uniqueKeysWithValues:(names+gifts+models).map{(message($0),$0)})
     static func decode(_ text:String)->String? {text.hasPrefix("[DwelGram:") ? identifiers[text]:nil}
     let name:String
     var body:some View {

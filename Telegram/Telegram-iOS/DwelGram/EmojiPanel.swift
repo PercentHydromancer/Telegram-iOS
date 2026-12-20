@@ -55,10 +55,7 @@ struct EmojiPanel:View {
                     }
                 }
             }.id(tab)}
-            Picker("Панель",selection:$stickers) {
-                Text("Эмодзи").tag(false)
-                Text("Стикеры").tag(true)
-            }.pickerStyle(.segmented)
+            DGChoice(titles:["Эмодзи","Стикеры"],index:Binding(get:{stickers ? 1:0},set:{stickers=$0==1}),filled:false)
         }.padding(9).frame(height:302).background(.regularMaterial)
     }
 }

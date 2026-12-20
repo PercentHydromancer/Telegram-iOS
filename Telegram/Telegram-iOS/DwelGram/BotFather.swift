@@ -11,7 +11,54 @@ struct BotFather:View {
     let request:(String,[String:String]?) async throws -> Data
     let chat:(String)->AnyView
     @State private var bots:[ManagedBot]=[]
-    @AppStorage("dwelBotFatherStarted") private var started=false
+    var owner:String=""
+    @Environment(\.dismiss) private var dismiss
+    @State private var started=false
+    @State private var input=""
+    @State private var history=[String]()
+    @State private var manage=false
+    @State private var phaseIndex=0
+    @FocusState private var keyboard:Bool
+    private var startKey:String {"dwelBotFatherStarted-"+owner}
+    private func send(_ text:String){
+        let command=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !command.isEmpty,!working else{return}
+        input="";errorText="";key=""
+        withAnimation(.spring(response:0.31,dampingFraction:0.84)){
+            phaseIndex+=1
+            if !started {UserDefaults.standard.set(true,forKey:startKey);started=true}
+            history.append(">"+command)
+            switch command.lowercased() {
+            case "/start","/help":
+                creating=false;manage=false;label=""
+                history.append("Добро пожаловать! Я помогу создать бота для DwelGram и настроить его команды.\n\n/newbot — создать бота\n/mybots — управлять ботами\n/cancel — отменить действие")
+            case "/newbot":
+                creating=true;label="";manage=false
+                history.append("Как назовём нового бота?")
+                keyboard=true
+            case "/mybots":
+                creating=false;manage=true
+                history.append(bots.isEmpty ? "У вас пока нет ботов. Создать первого можно командой /newbot.":"Выберите бота для настройки.")
+            case "/cancel":
+                creating=false;manage=false;label="";history.append("Действие отменено.")
+            default:
+                if !creating { history.append("Список команд доступен по /help.");return }
+                if label.isEmpty {
+                    guard command.count<=48 else {history.append("Введите название до 48 символов.");return}
+                    label=command
+                    history.append("Теперь выберите имя пользователя. Оно должно заканчиваться на bot, например WeatherBot.")
+                } else {
+                    let handle=command.hasPrefix("@") ? String(command.dropFirst()):command
+                    guard handle.lowercased().hasSuffix("bot"),handle.range(of:"^[A-Za-z][A-Za-z0-9_]{4,31}$",options:.regularExpression) != nil else {
+                        history.append("Начните с латинской буквы. Допускаются буквы, цифры и подчёркивания. Длина от 5 до 32 символов, окончание bot.")
+                        return
+                    }
+                    keyboard=false
+                    perform("create",["name":label,"username":handle])
+                }
+            }
+        }
+    }
     @State private var creating=false
     @State private var working=false
     @State private var label=""
@@ -38,6 +85,7 @@ struct BotFather:View {
                 let result=try JSONDecoder().decode([String:String].self,from:data)
                 key=result["token"] ?? ""
                 issued=result["username"] ?? ""
+                history.append("Готово! Ключ для "+issued+" создан.")
                 copied=false
                 label="";username="";creating=false
                 try await reload()
@@ -45,46 +93,99 @@ struct BotFather:View {
         }
     }
 
+    private func bubble<Content:View>(_ mine:Bool=false,@ViewBuilder content:()->Content)->some View {
+        VStack(alignment:.leading,spacing:9){content()}
+            .padding(.horizontal,12).padding(.vertical,8)
+            .background(mine ? ChatPreferences.tint(0):DGLayout.surface,in:BubbleContour(mine:mine,above:false,below:false,radius:17))
+            .padding(mine ? .leading:.trailing,36)
+            .frame(maxWidth:.infinity,alignment:mine ? .trailing:.leading)
+    }
+    private var secret:some View {
+        bubble {
+            Text("Ключ DwelGram Bot API").bold()
+            if phase == .active {Text(key).font(.system(.footnote,design:.monospaced)).textSelection(.enabled).privacySensitive()}
+            Button(copied ? "Скопировано на 2 минуты" : "Скопировать токен") {
+                UIPasteboard.general.setItems([[UTType.plainText.identifier:key]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(120)])
+                copied=true
+            }
+            Text("Сохраните ключ. После закрытия его можно только перевыпустить.").font(.footnote)
+            Button("Скрыть токен"){key=""}
+        }
+    }
+    private var commands:some View {
+        HStack(spacing:16) {
+            Button("/newbot"){send("/newbot")}
+            Button("/mybots"){send("/mybots")}
+            Link("Bot API",destination:URL(string:"https://github.com/PercentHydromancer/Telegram-iOS/blob/dwelgram/DwelGram/BotAPI.md")!)
+        }.font(.subheadline.weight(.medium)).padding(.horizontal,14).frame(height:38).floatingCapsule()
+    }
+    private var dialog:some View {
+        ScrollViewReader{proxy in
+            GeometryReader{geo in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:5){
+                        if !started {
+                            bubble {Text("Что умеет этот бот?").font(.headline);Text("Создаёт ботов DwelGram и выдаёт ключи для Bot API.")}
+                        }
+                        ForEach(history.indices,id:\.self){i in
+                            let line=history[i]
+                            let mine=line.hasPrefix(">")
+                            bubble(mine){Text(mine ? String(line.dropFirst()):line).textSelection(.enabled)}
+                        }
+                        if !key.isEmpty {secret}
+                        if !errorText.isEmpty {bubble {Text(errorText).foregroundColor(.red)}}
+                        if working {ProgressView().padding(10)}
+                        if manage {
+                            ForEach(bots,id:\.username){bot in
+                                bubble {
+                                    NavigationLink {chat(bot.username)} label:{Label(bot.name+" · "+bot.username,systemImage:"message")}
+                                    NavigationLink {MiniSettings(bot:bot,api:request)} label:{Label("Приветствие и мини-приложение",systemImage:"app.badge")}
+                                    Button("Перевыпустить токен",role:.destructive){rotate=bot.username}
+                                }
+                            }
+                        }
+                        if started && !creating {commands}
+                        Color.clear.frame(height:2).id("end")
+                    }.padding(.horizontal,12).frame(minHeight:geo.size.height,alignment:.bottom)
+                }.scrollDismissesKeyboard(.interactively)
+                .onChange(of:history.count){_ in withAnimation{proxy.scrollTo("end",anchor:.bottom)}}
+                .onChange(of:key){_ in proxy.scrollTo("end",anchor:.bottom)}
+            }
+        }
+    }
     var body:some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:14) {
-                if !started {
-                    Button("/start · Запустить"){withAnimation{started=true}}.buttonStyle(.borderedProminent)
-                } else {
-                Text("Я управляю ботами DwelGram. Нажмите /newbot, чтобы создать бота и получить ключ API.")
-                if !key.isEmpty {
-                    Text(issued).font(.headline)
-                    if phase == .active {
-                        Text(key).font(.system(.footnote,design:.monospaced)).textSelection(.enabled).privacySensitive()
-                    }
-                    Button(copied ? "Скопировано на 2 минуты" : "Скопировать токен") {
-                        UIPasteboard.general.setItems([[UTType.plainText.identifier:key]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(120)])
-                        copied=true
-                    }
-                    Text("Сохраните ключ. После закрытия его можно только перевыпустить.").font(.footnote)
-                    Button("Скрыть токен"){key=""}
-                } else if creating {
-                    TextField("Название",text:$label).textFieldStyle(.roundedBorder)
-                    TextField("Имя без @, например weatherbot",text:$username).textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Создать бота"){perform("create",["name":label,"username":username])}
-                        .disabled(label.isEmpty || !username.lowercased().hasSuffix("bot") || username.range(of:"^[A-Za-z][A-Za-z0-9_]{4,31}$",options:.regularExpression)==nil)
-                    Button("Отмена"){creating=false}
-                } else {
-                    Button("/newbot · Создать бота"){creating=true}
-                }
-                Link("Документация DwelGram Bot API",destination:URL(string:"https://github.com/PercentHydromancer/Telegram-iOS/blob/dwelgram/DwelGram/BotAPI.md")!)
-                if !errorText.isEmpty {Text(errorText).foregroundColor(.red)}
-                if working {ProgressView()}
-                ForEach(bots,id:\.username){bot in
-                    Divider()
-                    NavigationLink {chat(bot.username)} label:{Label(bot.name+" · "+bot.username,systemImage:"message")}
-                    NavigationLink {MiniSettings(bot:bot,api:request)} label:{Label("Приветствие и мини-приложение",systemImage:"app.badge")}
-                    Button("Перевыпустить токен",role:.destructive){rotate=bot.username}
-                }
-                }
-            }.disabled(working).padding().frame(maxWidth:.infinity,alignment:.leading).background(.background,in:RoundedRectangle(cornerRadius:18)).padding()
-        }.background(ChatWallpaper().ignoresSafeArea()).navigationTitle("BotFather · DwelGram")
-        .task {do {try await reload()} catch {errorText=error.localizedDescription}}
+        VStack(spacing:6){
+            HStack{
+                GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
+                Spacer()
+                VStack(spacing:0){
+                    HStack(spacing:4){Text("BotFather").font(.headline);BadgeMark()}
+                    Text("бот").font(.caption).foregroundStyle(.secondary)
+                }.padding(.horizontal,25).frame(height:44).floatingCapsule()
+                Spacer()
+                Portrait(name:"B",side:40,identity:"BotFather").overlay(Circle().stroke(.white,lineWidth:2))
+            }.padding(.horizontal,16).frame(height:52)
+            dialog
+            if started {
+                HStack(spacing:6){
+                    Menu {
+                        ForEach(["/start","/newbot","/mybots","/cancel"],id:\.self){c in Button(c){send(c)}}
+                    } label:{Image(systemName:"line.3.horizontal").frame(width:42,height:42).floatingCapsule()}
+                    TextField("Сообщение",text:$input).autocorrectionDisabled().textInputAutocapitalization(.never).focused($keyboard).submitLabel(.send).onSubmit{send(input)}
+                        .padding(.horizontal,14).frame(height:42).background(DGLayout.surface,in:Capsule())
+                    Button {send(input)} label:{Image(systemName:"arrow.up.circle.fill").font(.system(size:36))}.disabled(working || input.isEmpty)
+                }.padding(.horizontal,16)
+            } else {
+                Button {send("/start")} label:{Text("Запустить").font(.headline).frame(maxWidth:.infinity,minHeight:48).foregroundColor(.white).background(DGLayout.blue,in:Capsule())}.padding(.horizontal,16)
+            }
+        }.background(ChatWallpaper(phase:phaseIndex).ignoresSafeArea()).toolbar(.hidden,for:.navigationBar)
+        .task {
+            #if targetEnvironment(simulator)
+            if owner=="preview" && history.isEmpty {send("/start")}
+            #endif
+            if history.isEmpty && UserDefaults.standard.bool(forKey:startKey){send("/start")}
+            do {try await reload()} catch {errorText=error.localizedDescription}
+        }
         .onDisappear {key=""}
         .confirmationDialog("Старый ключ сразу перестанет работать",isPresented:Binding(get:{!rotate.isEmpty},set:{if !$0 {rotate=""}}),titleVisibility:.visible) {
             Button("Перевыпустить",role:.destructive){perform("rotate",["username":String(rotate.dropFirst())])}

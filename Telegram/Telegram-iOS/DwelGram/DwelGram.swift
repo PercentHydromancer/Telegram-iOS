@@ -24,12 +24,12 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelSamplestatus") {
             window.rootViewController=UIHostingController(rootView:NavigationStack{StatusPicker(save:{_ in})})
         }
-        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplestars","-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
+        if let mode=ProcessInfo.processInfo.arguments.first(where:{["-DwelSamplefather","-DwelSamplevariants","-DwelSamplestars","-DwelSampletransfer","-DwelSamplemarket","-DwelSampleshop","-DwelSamplegift","-DwelSamplebot","-DwelSamplemini","-DwelSampleconfirm"].contains($0)}) {
             window.rootViewController=UIHostingController(rootView:GiftPreview(mode:mode))
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
-                ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",lastSeen:Int(Date().timeIntervalSince1970)-2220,fetch:{ _ in
+                ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),lastSeen:Int(Date().timeIntervalSince1970)-2220,fetch:{ _ in
                     ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!", "Уже на месте", "Иду к мосту", "Я у фонтана", "Вижу тебя!"].enumerated().map { index, text in
                         Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
@@ -173,7 +173,7 @@ struct ProfileCard: View {
                                 if let code=edition.code {card=GiftRoute(code:code)}
                             } label:{
                                 VStack(spacing:4){
-                                    GiftIcon(name:edition.name,upgraded:true,side:84)
+                                    EditionArt(sale:item,side:84,moving:false)
                                     Text("#"+item.displayID).font(.caption.bold()).foregroundColor(.white)
                                 }.padding(.vertical,10).frame(maxWidth:.infinity).background(GiftSurface(sale:item,compact:true)).clipShape(RoundedRectangle(cornerRadius:16))
                             }.buttonStyle(.plain).disabled(edition.code==nil)
@@ -239,7 +239,7 @@ struct ProfileCard: View {
             .sheet(item:$card){route in GiftDetail(route:route,api:api)}
             .sheet(item:$transfer){item in
                 VStack(spacing:16){
-                    GiftIcon(name:item.name,upgraded:true,side:120)
+                    EditionArt(sale:Sale(serial:item.serial,price:0,name:item.name,variant:item.variant,seller:profile.display,ref:"",code:item.code ?? "",mine:true,issued:nil),side:120)
                     Text(item.name+" #"+String(item.serial)).font(.headline)
                     GiftSend(gift:item.name,serial:item.serial){perform("gifts/send",$0)}.disabled(working)
                     Text(status)
@@ -365,6 +365,7 @@ struct Messenger: View {
 
     func reset(keep:Bool=false) {
         me=nil; peers=[:]; invitations=[]; editor=false; folder=0; settingsSearch=false; settingText=""; editAfterProfile=false
+        managingBots=false
         if !keep {
             DeviceSession.remove(token:token)
             choices=DeviceSession.accounts()
@@ -396,7 +397,9 @@ struct Messenger: View {
     func thread(_ address: String) -> some View {
         ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, lastSeen:peers[address]?.lastSeen, fetch: { before in
             let data = try await request("messages", target: address, before: before)
-            return try JSONDecoder().decode([Letter].self, from: data)
+            let page=try JSONDecoder().decode([Letter].self,from:data)
+            if let last=page.last,before==nil,!Task.isCancelled {markRead(address,last.id)}
+            return page
         }, photoData: { id in
             try await request("photos/" + String(id))
         }, voiceData: { id in
@@ -447,6 +450,17 @@ struct Messenger: View {
     @State private var settingsSearch=false
     @State private var settingText=""
     @State private var editingList=false
+    @State private var managingBots=false
+    @AppStorage("dwelReadThrough") private var seenData=Data()
+    private var seen:[String:Int]{(try? JSONDecoder().decode([String:Int].self,from:seenData)) ?? [:]}
+    private func unread(_ letter:Letter)->Bool {
+        letter.sender != number && letter.id>(seen[number+"|"+letter.address(for:number)] ?? -1)
+    }
+    private func markRead(_ address:String,_ id:Int){
+        var map=seen
+        map[number+"|"+address]=max(id,map[number+"|"+address] ?? -1)
+        if seen != map,let data=try? JSONEncoder().encode(map){seenData=data}
+    }
     private func showSetting(_ name:String)->Bool {
         !settingsSearch || settingText.isEmpty || name.localizedCaseInsensitiveContains(settingText)
     }
@@ -544,7 +558,7 @@ struct Messenger: View {
                     }
                 }
                 setting("Мои звёзды","Stars"){StarWallet(api:api)}
-                setting("DwelGram для бизнеса","Business"){BotFather(request:api,chat:{AnyView(thread($0))})}
+                setting("DwelGram для бизнеса","Business"){BotFather(request:api,chat:{AnyView(thread($0))},owner:number)}
                 if let me {
                     setting("Отправить подарок","Gift",last:true){
                         GiftRecipients(me:me,peers:peers,contacts:contacts,recent:letters.map{$0.address(for:number)},api:api)
@@ -629,7 +643,7 @@ struct Messenger: View {
             }
         }
         .safeAreaInset(edge:.bottom,spacing:0) {
-            TabStrip(selected:$tab,person:me)
+            TabStrip(selected:$tab,person:me,unread:letters.filter(unread).count)
         }
         .task(id:tab) {
             #if targetEnvironment(simulator)
@@ -689,17 +703,16 @@ struct Messenger: View {
             }
             if (!folders || folder==0 || folder==4) && (search.isEmpty || "botfather".contains(search.lowercased())) {
                 if !archive {
-                    NavigationLink {
-                        BotFather(request:{ try await request($0,$1) },chat:{AnyView(thread($0))})
-                    } label: {
+                    Button {managingBots=true} label: {
                         HStack(spacing:12) {
                             Portrait(name:"B",side:60,identity:"BotFather")
                             VStack(alignment:.leading,spacing:4) {
                                 HStack {Text("BotFather").font(.headline);BadgeMark()}
                                 Text("Создание ботов DwelGram и API").foregroundColor(.secondary).lineLimit(2)
                             }
-                        }
-                    }
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16))
                 }
             }
             if sorted.isEmpty && !composing && (archive || !search.isEmpty) && !"botfather".contains(search.lowercased()) {
@@ -711,8 +724,11 @@ struct Messenger: View {
             }
             ForEach(sorted) { item in
                 let address = item.address(for:number)
-                NavigationLink { thread(address) } label: {
-                    DialogLine(item:item,user:number,name:contacts[address] ?? peers[address]?.display,avatar:peers[address]?.avatar)
+                HStack(spacing:6){
+                    Button {resolved=address;showResolved=true} label:{
+                        DialogLine(item:item,user:number,name:contacts[address] ?? peers[address]?.display,avatar:peers[address]?.avatar,isUnread:unread(item))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
                     if editingList {
                         Button {toggle(address,$pins)} label:{Image(systemName:pinned.contains(address) ? "pin.slash":"pin")}.buttonStyle(.borderless)
                         Button {toggle(address,$archived)} label:{Image(systemName:archive ? "tray.and.arrow.up":"archivebox")}.buttonStyle(.borderless)
@@ -734,6 +750,9 @@ struct Messenger: View {
             }
         }
         .listStyle(.plain)
+        .navigationDestination(isPresented:$managingBots){
+            BotFather(request:api,chat:{AnyView(thread($0))},owner:number)
+        }
         .navigationDestination(isPresented:$showResolved) {
             if let resolved {thread(resolved)}
         }
@@ -789,8 +808,8 @@ struct Messenger: View {
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
-                    peers["+700000001"]=DwelProfile(number:"+700000001",name:"Анна",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,surname:"Соколова",lastSeen:Int(Date().timeIntervalSince1970))
-                    peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
+                    peers["+700000001"]=DwelProfile(number:"+700000001",name:"Анна",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,surname:"Соколова",lastSeen:Int(Date().timeIntervalSince1970))
+                    peers["+38000000002"]=DwelProfile(number:"+38000000002",name:"Максим",avatar:GiftPreview.avatar("gift5170564780938756245",pink:false),title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil)
                     invitations=[Letter(id:10,sent:Int(Date().timeIntervalSince1970)-200,photo:nil,sender:number,recipient:"+700000001",body:Calls.base+UUID().uuidString)]
                     token="simulator-preview"
                     if mode=="-DwelSampleprofile" {profile=me}

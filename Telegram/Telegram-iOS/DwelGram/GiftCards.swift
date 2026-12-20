@@ -56,19 +56,19 @@ struct GiftArtwork:View {
         ZStack {
             GiftSurface(sale:sale,compact:!large)
             VStack(spacing:4) {
-                GiftIcon(name:sale.name,upgraded:sale.variant != "Обычный",side:large ? 142:84)
+                EditionArt(sale:sale,side:large ? 144:88,moving:large)
                 if large {
                     Text(sale.name+" #"+sale.displayID).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(sale.variant).foregroundStyle(.white.opacity(0.8))
+                    Text(sale.model).font(.subheadline).foregroundStyle(.white.opacity(0.8))
                 } else {
-                    Text("★ "+String(sale.price)).font(.subheadline.bold()).padding(.horizontal,10).padding(.vertical,5).background(.black.opacity(0.2),in:Capsule())
+                    HStack(spacing:4){bundledArt("DGOriginalBalanceStar").renderingMode(.template).resizable().frame(width:16,height:16);Text(sale.price.formatted()).font(.system(size:12,weight:.semibold))}.padding(.horizontal,10).padding(.vertical,5).background(.black.opacity(0.2),in:Capsule())
                 }
             }.foregroundColor(.white)
             if !large {
                 CornerRibbon(text:"#"+String(sale.serial),color:Color(dgRGB:sale.palette[2]))
 
             }
-        }.frame(height:large ? 235:143).clipped()
+        }.frame(height:large ? 240:154).clipped()
     }
 }
 
@@ -88,6 +88,7 @@ struct GiftDetail:View {
     @State private var sharing=false
     @State private var peer=""
     @State private var copied=false
+    @State private var catalog=false
     private func load() async {
         do {
             let data=try await api("gifts/info",["ref":route.code])
@@ -106,20 +107,23 @@ struct GiftDetail:View {
             } catch {notice=error.localizedDescription}
         }
     }
-    private func cell(_ key:String,_ value:String)->some View {
+    private func cell(_ key:String,_ value:String,_ rate:Int?=nil)->some View {
         HStack(spacing:0) {
-            Text(key).frame(width:105,alignment:.leading).padding(11).background(Color(uiColor:.secondarySystemBackground))
+            Text(key).frame(width:78,alignment:.leading).padding(10).background(Color(uiColor:.secondarySystemBackground))
             Divider()
-            Text(value).lineLimit(2).padding(.horizontal,12)
+            Text(value).lineLimit(2).minimumScaleFactor(0.8).padding(.leading,12).padding(.trailing,5)
+            if let rate {
+                Text(String(format:"%.1f%%",Double(rate)/10)).font(.system(size:11)).foregroundColor(DGLayout.blue).padding(.horizontal,6).padding(.vertical,2).background(DGLayout.blue.opacity(0.11),in:Capsule())
+            }
             Spacer()
         }.font(.subheadline).fixedSize(horizontal:false,vertical:true)
     }
     private func attributes(_ gift:Sale)->some View {
             VStack(spacing:0) {
                 cell("Владелец",gift.mine ? "Вы" : gift.seller)
-                Divider();cell("Модель",gift.variant=="Обычный" ? gift.name : StoreGift.rate(gift.model,gift.item?.mRate))
+                Divider();cell("Модель",gift.variant=="Обычный" ? gift.name : gift.model,gift.variant=="Обычный" ? nil:gift.modelRate)
                 if gift.variant != "Обычный" {
-                    Divider();cell("Узор",StoreGift.rate(gift.pattern,gift.item?.pRate))
+                    Divider();cell("Узор",gift.pattern,gift.symbolRate)
                     Divider();cell("Фон",gift.variant)
                 }
                 if let count=gift.issued {Divider();cell("Выпущено",String(count))}
@@ -165,11 +169,14 @@ struct GiftDetail:View {
         } message:{Text("При согласии продавца звёзды спишутся с вашего баланса. Подарок поступит вам. Отозвать предложение можно в разделе «Офферы».")}
     }
     private var shareBar:some View {
-            HStack(spacing:18) {
+            Menu {
+                if sale?.item?.model != nil {Button("Все модели и узоры"){catalog=true}}
                 Button(copied ? "Скопировано":"Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString;copied=true}
-                ShareLink(item:route.url){Image(systemName:"square.and.arrow.up")}
+                ShareLink(item:route.url){Label("Поделиться",systemImage:"square.and.arrow.up")}
                 Button("В чат"){sharing=true}
-            }.font(.subheadline)
+            } label:{
+                Image(systemName:"ellipsis").font(.title2).foregroundColor(.white).frame(width:44,height:44).background(.white.opacity(0.16),in:Circle()).overlay(Circle().stroke(.white.opacity(0.34)))
+            }.accessibilityLabel("Действия с подарком")
         .alert("Отправить ссылку в чат",isPresented:$sharing){
             TextField("Номер, #группа или !канал",text:$peer)
             Button("Отправить"){act("messages",["number":peer.hasPrefix("+") ? compactPhone(peer):peer,"body":route.url.absoluteString],"Ссылка отправлена")}.disabled(peer.isEmpty)
@@ -181,8 +188,10 @@ struct GiftDetail:View {
             GiftArtwork(sale:gift,large:true)
             attributes(gift)
             actions(gift)
-            shareBar
-            Text("Коллекция DwelGram • без блокчейна").font(.footnote).foregroundStyle(.secondary)
+            if gift.mine && gift.variant != "Обычный" && gift.price==0 {
+                GiftSend(gift:gift.name,serial:gift.serial){act("gifts/send",$0,"Подарок передан")}
+            }
+            if copied {Text("Ссылка скопирована").font(.footnote).foregroundStyle(.secondary)}
         }.padding(.bottom)
     }
     var body:some View {
@@ -191,10 +200,18 @@ struct GiftDetail:View {
             else if !notice.isEmpty {Text(notice).padding(.top,80)}
             else {ProgressView().padding(.top,90)}
         }.overlay(alignment:.topLeading){
-            Button {dismiss()} label:{Image(systemName:"xmark").font(.title3).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.foregroundStyle(.primary).padding()
+            HStack{
+                Button {dismiss()} label:{Image(systemName:"xmark").font(.title3).frame(width:44,height:44).background(.white.opacity(0.16),in:Circle()).overlay(Circle().stroke(.white.opacity(0.34)))}
+                    .foregroundColor(sale==nil ? .primary:.white)
+                Spacer()
+                if sale != nil {shareBar}
+            }.padding()
         }.disabled(busy).task{await load()}.refreshable{await load()}
         .alert(notice,isPresented:Binding(get:{!notice.isEmpty},set:{if !$0 {if sale==nil {dismiss()};notice=""}})){Button("ОК",role:.cancel){}}
-        .presentationDetents([.fraction(0.78),.large])
+        .presentationDetents([.fraction(0.69),.large])
+        .sheet(isPresented:$catalog){if let gift=sale?.item {NavigationStack{
+            VariantGallery(gift:gift).toolbar{ToolbarItem(placement:.cancellationAction){Button("Закрыть"){catalog=false}}}
+        }}}
     }
 }
 
@@ -209,7 +226,7 @@ struct GiftMessage:View {
         Button {showing=true} label:{
             VStack(spacing:6) {
                 if let gift {
-                    GiftIcon(name:gift.name,upgraded:gift.variant != "Обычный",side:100)
+                    EditionArt(sale:gift,side:100)
                     Text(gift.name+" #"+gift.displayID).font(.headline)
                     Text(gift.variant).font(.caption).foregroundStyle(.secondary)
                 } else {Text(failed ? "Подарок недоступен":"🎁 Подарок DwelGram")}

@@ -19,3 +19,7 @@ func displayPhone(_ number:String)->String {
 func compactPhone(_ text:String)->String {
     text.filter{!$0.isWhitespace && $0 != "-" && $0 != "(" && $0 != ")"}
 }
+
+func validDwelPhone(_ number:String)->Bool {
+    number=="+888888" || number.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression) != nil
+}

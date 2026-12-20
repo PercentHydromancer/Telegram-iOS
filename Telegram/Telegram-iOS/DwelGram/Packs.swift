@@ -31,11 +31,9 @@ struct PackPanel:View {
     var body:some View {
         VStack(spacing:4) {
             HStack {
-                Picker("Наборы",selection:$pack) {
-                    Text("DwelGram").tag(0)
-                    Text("Мои").tag(1)
-                    Text("Подарки").tag(2)
-                }.pickerStyle(.segmented)
+                ScrollView(.horizontal,showsIndicators:false){
+                    DGChoice(titles:["Стикеры","Мои","Подарки","Коллекции"],index:$pack,filled:false)
+                }
                 PhotosPicker(selection:$photo,matching:.images) {Image(systemName:"plus.circle").font(.title2).frame(width:44,height:44)}.accessibilityLabel("Создать стикер")
             }
             if !error.isEmpty {Text(error).font(.caption).foregroundColor(.red)}
@@ -56,7 +54,7 @@ struct PackPanel:View {
                             }
                         }
                     } else {
-                        ForEach(pack==0 ? DwelSticker.names:["GiftUnpack","GiftUpgraded","Cake","Diamond","PremiumStar","Celebrate"],id:\.self) {name in
+                        ForEach(pack==0 ? DwelSticker.names:pack==2 ? DwelSticker.gifts:DwelSticker.models,id:\.self) {name in
                             Button {choose(name)} label:{DwelSticker(name:name).frame(height:78).contentShape(Rectangle())}.buttonStyle(.plain)
                         }
                     }

@@ -9,6 +9,7 @@ struct Calls:View {
     let accept:(Int) async throws -> Void
     @AppStorage("dwelHiddenCalls") private var hidden=""
     @State private var choosing=false
+    @State private var details:Letter?
     @State private var editing=false
     @State private var search=""
     let invite:(String,String) async throws -> Void
@@ -61,14 +62,14 @@ struct Calls:View {
                             }
                             Spacer()
                             Text(Date(timeIntervalSince1970:Double(letter.sent)),style:.time).foregroundStyle(.secondary).font(.subheadline)
-                            Image(systemName:"phone.circle").font(.title2).foregroundColor(.accentColor)
+                            Button {details=letter} label:{Image(systemName:"info.circle").font(.title2).frame(width:36,height:44)}.buttonStyle(.borderless).accessibilityLabel("О звонке")
                         }
                     }.buttonStyle(.plain)
                 }.onDelete { offsets in
                     let rows=history
                     for i in offsets {hidden += key(rows[i])}
                 }
-            } header:{Text("Недавние звонки")} footer:{
+            } header:{Text("НЕДАВНИЕ ЗВОНКИ").font(.footnote)} footer:{
                 if incoming {Text("Здесь видны приглашения Jitsi, которые Вы не открыли за минуту.")}
                 if editing {Text("Запись скроется только на этом устройстве.")}
             }
@@ -87,14 +88,22 @@ struct Calls:View {
                 .toolbar {ToolbarItem(placement:.cancellationAction){Button("Отмена"){choosing=false}}}
             }
         }.onChange(of:choosing){if $0 {recipient="";search=""}}
+        .sheet(item:$details){call in
+            let target=call.address(for:user)
+            VStack(spacing:14){
+                Portrait(name:name(target),avatar:peers[target]?.avatar,side:96,identity:target)
+                Text(name(target)).font(.title2.bold())
+                Text(displayPhone(target)).foregroundStyle(.secondary)
+                Text(Date(timeIntervalSince1970:Double(call.sent)).formatted())
+                Button("Новый звонок"){recipient=target;details=nil;show=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                Button("Закрыть"){details=nil}
+            }.presentationDetents([.medium,.large])
+        }
         .toolbar {
-            ToolbarItem(placement:.navigationBarLeading){Button(editing ? "Готово":"Изм."){editing.toggle()}.foregroundStyle(.primary)}
+            ToolbarItem(placement:.navigationBarLeading){GlassControl(text:editing ? "Готово":"Изм.",label:"Изменить звонки"){editing.toggle()}}
             ToolbarItem(placement:.navigationBarTrailing) {GlassControl(icon:"CallIcon",label:"Новый звонок"){choosing=true}}
             ToolbarItem(placement:.principal) {
-                Picker("Приглашения",selection:$incoming) {
-                    Text("Все").tag(false)
-                    Text("Пропущ.").tag(true)
-                }.pickerStyle(.segmented).frame(width:190)
+                DGChoice(titles:["Все","Пропущ."],index:Binding(get:{incoming ? 1:0},set:{incoming=$0==1}))
             }
         }
         .alert("Звонок через Jitsi Meet",isPresented:$show) {
@@ -107,7 +116,7 @@ struct Calls:View {
                     do {try await invite(recipient,link); if let url=URL(string:link){openURL(url)}}
                     catch {problem=error.localizedDescription}
                 }
-            }.disabled(recipient.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil || recipient==user)
+            }.disabled(!validDwelPhone(recipient) || recipient==user)
             Button("Отмена",role:.cancel){}
         } message:{Text("Ссылка на встречу отправится в чат. Для звонка откроется внешний сервис Jitsi Meet.")}
     }

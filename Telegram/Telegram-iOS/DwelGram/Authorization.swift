@@ -90,10 +90,10 @@ struct AuthorizationFlow: View {
                             }
                             digits = String(value.prefix(8))
                         })).keyboardType(.numberPad)
-            }.padding(.horizontal, 12).frame(height: 56)
+            }.padding(.horizontal, 16).frame(height: 56)
         }
         .font(.system(size: 20))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(uiColor: .separator), lineWidth: 0.6))
+        .background(DGLayout.gray,in:RoundedRectangle(cornerRadius:26,style:.continuous))
     }
 
     @ViewBuilder private var telegram:some View {
@@ -107,9 +107,9 @@ struct AuthorizationFlow: View {
         } else {
             VStack {
                 HStack {
-                    Button { go(page - 1) } label: { Label("Назад", systemImage: "chevron.left") }
+                    GlassControl(system:"chevron.left",label:"Назад"){go(page-1)}
                     Spacer()
-                    Text("DwelGram").font(.subheadline.bold()).foregroundStyle(.secondary)
+
                 }.padding(.horizontal)
                 ScrollView {
                     VStack(spacing: 18) {
@@ -137,7 +137,7 @@ struct AuthorizationFlow: View {
                                     let photoData=await Task.detached(priority:.userInitiated,operation:{avatarJPEG(bytes)}).value
                                     if !Task.isCancelled {avatar=photoData}
                                 }
-                                TextField("Имя",text: $name).textFieldStyle(.roundedBorder)
+                                TextField("Имя",text:$name).padding(.horizontal,16).frame(height:52).background(DGLayout.gray,in:RoundedRectangle(cornerRadius:24))
                             }
                             telegram
                             Text("Тестовый сервер. При перезапуске данные могут исчезнуть.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)

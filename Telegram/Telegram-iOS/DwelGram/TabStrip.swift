@@ -4,6 +4,7 @@ import SwiftUI
 struct TabStrip:View {
     @Binding var selected:Int
     let person:DwelProfile?
+    var unread=0
     @Namespace private var transition
     @Environment(\.accessibilityReduceMotion) private var reduce
     @AppStorage("dwelMotion") private var motion=true
@@ -32,6 +33,11 @@ struct TabStrip:View {
                                 bundledArt(symbols[i]).renderingMode(.template).resizable().scaledToFit()
                             }
                         }.frame(width:26,height:26)
+                        .overlay(alignment:.topTrailing){
+                            if i==0 && unread>0 {
+                                Text(String(unread)).font(.system(size:12,weight:.medium)).foregroundStyle(.white).padding(.horizontal,5).frame(minWidth:19,minHeight:19).background(Color.red,in:Capsule()).offset(x:15,y:-5)
+                            }
+                        }
                         Text(names[i]).font(.system(size:11,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
                     }.foregroundColor(selected==i ? .blue : .primary)
                         .frame(maxWidth:.infinity).frame(height:54)

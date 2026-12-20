@@ -22,19 +22,32 @@ struct StarWallet:View {
         do {history=try JSONDecoder().decode([StarEntry].self,from:try await api("stars/history",nil))}
         catch {issue=error.localizedDescription}
     }
+    @Environment(\.dismiss) private var dismiss
+    private func action(_ text:String,_ icon:String,_ run:@escaping ()->Void)->some View {
+        Button(action:run) {
+            HStack(spacing:6){
+                Image(systemName:icon)
+                Text(text)
+            }.foregroundColor(.white).font(.system(size:17,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth:.infinity,minHeight:52).background(DGLayout.blue,in:Capsule())
+            .shadow(color:Color.black.opacity(0.11),radius:12,y:4)
+        }.buttonStyle(.plain)
+    }
     private var totals:some View {
-        VStack(spacing:12){
-            HStack {
+        DGCard {
+            HStack(spacing:8) {
                 bundledArt("DGOriginalBalanceStar").resizable().frame(width:38,height:38)
-                Text(balance.formatted()).font(.system(size:43,weight:.bold)).minimumScaleFactor(0.6).lineLimit(1)
+                Text(balance.formatted()).font(.system(size:48,weight:.bold)).minimumScaleFactor(0.6).lineLimit(1)
+            }.padding(.top,16)
+            Text("Ваш баланс").foregroundStyle(.secondary).padding(.top,4).padding(.bottom,17)
+            HStack(spacing:10){
+                action("Пополнить","plus.circle.fill"){issue="Получайте звёзды от друзей или продавайте подарки на маркете. Покупки за деньги отключены."}
+                action("Статистика","chart.bar.fill"){stats.toggle()}
+            }.padding(.horizontal,16)
+            Button {giving=true} label:{
+                Label("Подарить звёзды друзьям",systemImage:"person.2").frame(minHeight:60)
             }
-            Text("Ваш баланс").foregroundStyle(.secondary)
-            HStack{
-                Button {issue="Платежи отключены. Получайте звёзды от друзей или продавайте подарки на маркете."} label:{Label("Пополнить",systemImage:"plus.circle.fill")}
-                Button {stats.toggle()} label:{Label("Статистика",systemImage:"chart.bar.fill")}
-            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).font(.subheadline.bold()).controlSize(.large).lineLimit(1).minimumScaleFactor(0.7)
-            Button("Подарить звёзды друзьям"){giving=true}
-        }.frame(maxWidth:.infinity).padding(.vertical,12).buttonStyle(.borderless)
+        }
     }
     private var chart:some View {
         let start=Calendar.current.startOfDay(for:Date())
@@ -55,30 +68,44 @@ struct StarWallet:View {
         }.padding(.vertical,12)
     }
     var body:some View {
-        List {
-            VStack(spacing:10){
-                DwelMotion(name:"StarsBuy").frame(width:120,height:120)
-                Text("Звёзды DwelGram").font(.title.bold())
-                Text("Покупайте подарки и передавайте звёзды друзьям в DwelGram.").multilineTextAlignment(.center)
-            }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
-            Section {totals}
-            if stats {Section {chart}}
-            Section {
-                Picker("Операции",selection:$mode){
-                    Text("Все операции").tag(0)
-                    Text("Зачисления").tag(1)
-                    Text("Списания").tag(2)
-                }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                if rows.isEmpty {Text("Нет операций").foregroundStyle(.secondary)}
+        DGPage(title:"Звёзды DwelGram"){
+            HStack{GlassControl(system:"chevron.left",label:"Назад"){dismiss()};Spacer()}
+        } content:{
+            StarScene(avatarOnly:false).frame(maxWidth:414).frame(height:220).padding(.horizontal,-16).padding(.top,-42).padding(.bottom,-37)
+            Text("Звёзды DwelGram").font(.system(size:28,weight:.bold)).padding(.bottom,16)
+            Text("Покупайте подарки и передавайте звёзды друзьям в DwelGram.").font(.system(size:15)).multilineTextAlignment(.center).padding(.horizontal,26).padding(.bottom,30)
+            totals
+            if stats {
+                DGCard {chart.padding(16)}.padding(.top,22).transition(.opacity.combined(with:.move(edge:.top)))
+            }
+            DGCard {
+                NavigationLink {Market(api:api)} label:{
+                    HStack(spacing:16){
+                        MenuGlyph(name:"Gift")
+                        VStack(alignment:.leading,spacing:4){
+                            Text("Маркет подарков").font(.headline)
+                            Text("Получайте звёзды за свои коллекционные подарки.").foregroundStyle(.secondary).font(.subheadline)
+                        }
+                        Spacer()
+                        Image(systemName:"chevron.right").foregroundStyle(.tertiary)
+                    }.padding(16)
+                }.buttonStyle(.plain)
+            }.padding(.top,28)
+            DGChoice(titles:["Все операции","Зачисления","Списания"],index:$mode).padding(.vertical,17)
+            DGCard {
+                if rows.isEmpty {Text("Нет операций").foregroundStyle(.secondary).padding(20)}
                 ForEach(rows){item in
-                    HStack{
+                    HStack(spacing:12){
+                        MenuGlyph(name:"Stars")
                         VStack(alignment:.leading){
                             Text(item.amount>0 ? "Зачисление":"Списание").bold()
                             Text(Date(timeIntervalSince1970:Double(item.created)).formatted()).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text((item.amount>0 ? "+":"")+item.amount.formatted()+" ⭐").foregroundColor(item.amount>0 ? .green:.red)
-                    }
+                        Text((item.amount>0 ? "+":"")+item.amount.formatted()).foregroundColor(item.amount>0 ? .green:.red)
+                        bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
+                    }.padding(16)
+                    if item.id != rows.last?.id {Divider().padding(.leading,60)}
                 }
             }
         }.task{await load()}.refreshable{await load()}.animation(.easeInOut(duration:0.22),value:stats)

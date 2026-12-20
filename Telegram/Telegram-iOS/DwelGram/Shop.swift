@@ -12,7 +12,7 @@ struct GiftRecipients:View {
         var seen=Set([me.number])
         let all=recent+contacts.keys.sorted()+peers.keys.sorted()+[compactPhone(query)]
         return all.filter{n in
-            guard n.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression) != nil,seen.insert(n).inserted else{return false}
+            guard validDwelPhone(n),seen.insert(n).inserted else{return false}
             return query.isEmpty || n.contains(compactPhone(query)) || (contacts[n] ?? peers[n]?.display ?? "").localizedCaseInsensitiveContains(query)
         }
     }
@@ -83,40 +83,39 @@ struct GiftShop:View {
             selected=gift
         } label:{
             VStack(spacing:10) {
-                GiftIcon(name:gift.name,animate:gift.model==nil,side:83)
+                GiftIcon(name:gift.name,animate:gift.model==nil,side:88)
                 HStack(spacing:3) {
                     bundledArt("DGOriginalStarMedium").resizable().frame(width:18,height:18)
                     Text(String(gift.price)).font(.subheadline.bold()).foregroundColor(.orange)
                 }.padding(.horizontal,10).padding(.vertical,5).background(Color.orange.opacity(0.13),in:Capsule())
-            }.frame(maxWidth:.infinity,minHeight:144).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:20))
+            }.frame(maxWidth:.infinity,minHeight:154).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:17))
         }.buttonStyle(.plain).accessibilityLabel(gift.name+" за "+String(gift.price)+" звёзд")
     }
     private func collection(_ gift:StoreGift)->some View {
         let minimum=listings?.filter{$0.name==gift.name}.map{$0.price}.min()
         return NavigationLink {Market(api:api,recipient:number,model:gift.name)} label:{
             VStack(spacing:10) {
-                GiftIcon(name:gift.name,animate:gift.model==nil,side:83)
+                GiftIcon(name:gift.name,animate:gift.model==nil,side:88)
                 HStack(spacing:3) {
                     if minimum != nil {bundledArt("DGOriginalStarMedium").resizable().frame(width:17,height:17)}
                     Text(minimum.map{String($0)+"+"} ?? (listings==nil ? "…" : "0 в продаже")).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 }.foregroundColor(.orange).padding(.horizontal,8).padding(.vertical,6).background(Color.orange.opacity(0.13),in:Capsule())
-            }.frame(maxWidth:.infinity,minHeight:144)
+            }.frame(maxWidth:.infinity,minHeight:154)
              .background(Color(uiColor:.secondarySystemGroupedBackground))
              .overlay(CornerRibbon(text:"Маркет",color:Color(dgRGB:0x50c144)))
-             .clipShape(RoundedRectangle(cornerRadius:20))
+             .clipShape(RoundedRectangle(cornerRadius:17))
         }.buttonStyle(.plain)
     }
     private var header:some View {
-        VStack(spacing:12) {
+        VStack(spacing:0){
             Portrait(name:name,avatar:avatar,side:100,identity:number)
-            Text("Купить подарок").font(.title.bold())
-            Text(name+" · "+displayPhone(number)).foregroundStyle(.secondary)
-            Text("Подарок появится в чате и профиле. Его можно улучшить до коллекционного.").font(.subheadline).multilineTextAlignment(.center)
-            Picker("Подарки",selection:$collectibles) {
-                Text("Все").tag(false)
-                Text("Коллекционные").tag(true)
-            }.pickerStyle(.segmented).frame(maxWidth:296)
-        }
+                .background{StarScene(avatarOnly:true).frame(width:414,height:220).allowsHitTesting(false)}
+            Text("Купить подарок").font(.system(size:28,weight:.bold)).padding(.bottom,21)
+            Text("Подарок появится в чате и профиле.").font(.system(size:15))
+            Text("Подарок можно улучшить до коллекционного и затем подарить другому пользователю.").font(.system(size:15)).padding(.top,18)
+            DGChoice(titles:["Все","Коллекционные"],index:Binding(get:{collectibles ? 1:0},set:{collectibles=$0==1}),filled:false)
+                .padding(.top,18)
+        }.multilineTextAlignment(.center)
     }
     var body:some View {
         ScrollView {
@@ -127,13 +126,13 @@ struct GiftShop:View {
                     Button("Открыть подарок #"+String(result.serial)){route=GiftRoute(code:result.code)}
                 }
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:9),count:3),spacing:10) {
-                    if !collectibles {ForEach(StoreGift.all){gift in tile(gift)}}
+                    if !collectibles {ForEach(StoreGift.all.filter{$0.model==nil}){gift in tile(gift)}}
                     ForEach(StoreGift.collections){gift in collection(gift)}
                 }
             }.padding()
-        }.background(Color(uiColor:.systemGroupedBackground))
+        }.background(DGLayout.gray)
         .disabled(working).navigationBarTitleDisplayMode(.inline)
-        .toolbar {ToolbarItem(placement:.navigationBarTrailing){Text("⭐ "+(balance.map{String($0)} ?? "—")).bold()}}
+        .toolbar {ToolbarItem(placement:.navigationBarTrailing){VStack(alignment:.trailing,spacing:0){Text("Баланс");HStack(spacing:4){bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16);Text(balance.map{$0.formatted()} ?? "—").bold()}}.font(.footnote)}}
         .task{await refresh()}
         .sheet(item:$route){r in GiftDetail(route:r,api:api)}
         .alert(item:$selected){gift in

@@ -15,11 +15,12 @@ struct DialogLine: View {
     let user: String
     let name:String?
     let avatar:String?
+    var isUnread=false
     var body: some View {
         let address = item.address(for: user)
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Portrait(name:name?.isEmpty == false ? name! : address,avatar:avatar,side:60,identity:address)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(name?.isEmpty == false ? name! : displayPhone(String(address.dropFirst(address.hasPrefix("#") || address.hasPrefix("!") ? 1 : 0)))).font(.system(size:16,weight:.semibold)).lineLimit(1)
                     if item.verified==true {BadgeMark()}
@@ -27,8 +28,12 @@ struct DialogLine: View {
                     Text(chatListTimestamp(item.sent, now: Date())).font(.system(size:14)).foregroundColor(.secondary)
                 }
                 if let alias=item.alias {Text("@"+alias).font(.caption).foregroundColor(.secondary)}
+                HStack(alignment:.center,spacing:6){
                 if preview && GiftRoute.parse(item.body) != nil {Text("🎁 Подарок").foregroundStyle(.secondary)}
-                else if preview { Text(DwelSticker.decode(item.body) != nil ? "Стикер" : (item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).lineLimit(2).foregroundColor(.secondary) }
+                else if preview { Text(DwelSticker.decode(item.body) != nil ? "Стикер" : (item.voice==1 ? "🎙 Голосовое сообщение " : item.photo == 1 ? "📷 " : "") + item.body).font(.system(size:15)).lineLimit(2).foregroundColor(.secondary) }
+                Spacer(minLength:0)
+                if isUnread {Circle().fill(DGLayout.blue).frame(width:11,height:11).accessibilityLabel("Не прочитано")}
+                }
             }
         }
         .padding(.vertical, 4)

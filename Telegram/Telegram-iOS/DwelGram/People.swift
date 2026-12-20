@@ -150,6 +150,8 @@ struct People:View {
     @AppStorage("dwelBook") private var book=Data()
     @State private var query=""
     @State private var adding=false
+    @State private var target:String?
+    @State private var showChat=false
     @AppStorage("dwelAlphabetical") private var alphabetical=false
     @State private var address=""
     @State private var name=""
@@ -163,24 +165,31 @@ struct People:View {
             return first==second ? (saved[a] ?? a).localizedCaseInsensitiveCompare(saved[b] ?? b) == .orderedAscending : first>second
         }
         List {
-            ShareLink(item:"Мой номер DwelGram "+user){Label("Пригласить",systemImage:"person.badge.plus")}
-            Section(alphabetical ? "По имени" : "Сортировка по времени захода") {
+            Section(alphabetical ? "ПО ИМЕНИ" : "СОРТИРОВКА ПО ВРЕМЕНИ ЗАХОДА") {
+                if query.isEmpty {
+                    ShareLink(item:"Мой номер DwelGram "+displayPhone(user)){HStack(spacing:10){Image(systemName:"person.badge.plus").font(.title2).frame(width:40);Text("Пригласить")}}
+                }
                 ForEach(sorted.filter{query.isEmpty || $0.contains(query) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query)},id:\.self) { n in
-                    NavigationLink {chat(n)} label:{
+                    Button {target=n;showChat=true} label:{
                         HStack(spacing:12) {
                             Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar,identity:n).task(id:n){await load(n)}
                             VStack(alignment:.leading) {
-                                Text(saved[n] ?? displayPhone(n)).font(.headline)
+                                HStack(spacing:4) {
+                                    Text(saved[n] ?? displayPhone(n)).font(.system(size:17,weight:.medium))
+                                    if peers[n]?.verified==true {BadgeMark()}
+                                    StatusMark(emoji:peers[n]?.emoji)
+                                }
                                 if let seen=peers[n]?.lastSeen {
                                     if Date().timeIntervalSince1970-Double(seen)<60 {Text("в сети").foregroundColor(.accentColor).font(.subheadline)}
                                     else {Text("был(а) \(Date(timeIntervalSince1970:Double(seen)),style:.relative) назад").foregroundStyle(.secondary).font(.subheadline)}
                                 } else {Text(displayPhone(n)).foregroundStyle(.secondary).font(.subheadline)}
                             }
-                        }
-                    }
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
                 }
             }
-        }.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")
+        }.navigationDestination(isPresented:$showChat){if let target {chat(target)}}.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")
         .toolbar {
             ToolbarItem(placement:.navigationBarLeading){GlassControl(system:"line.3.horizontal.decrease",label:"Сортировка"){alphabetical.toggle()}}
             ToolbarItem(placement:.navigationBarTrailing){GlassControl(system:"plus",label:"Добавить контакт"){adding=true}}
@@ -193,7 +202,7 @@ struct People:View {
                 values[user,default:[:]][address]=name
                 if let data=try? JSONEncoder().encode(values){book=data}
                 name="";address=""
-            }.disabled(name.isEmpty || address.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil)
+            }.disabled(name.isEmpty || !validDwelPhone(address))
             Button("Отмена",role:.cancel){}
         }
     }
@@ -215,7 +224,7 @@ struct GiftSend:View {
                     var fields=["number":address,"gift":gift]
                     if let serial {fields["serial"]=String(serial)}
                     send(fields)
-                }.disabled(address.range(of:"^\\+(7|380|888)[0-9]{8}$",options:.regularExpression)==nil)
+                }.disabled(!validDwelPhone(address))
                 Button("Отмена",role:.cancel){}
             } message: {Text("Подарок перейдёт получателю. Отменить передачу нельзя.")}
     }
