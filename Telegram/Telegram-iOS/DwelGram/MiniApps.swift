@@ -40,24 +40,22 @@ struct MiniSettings:View {
 struct BotActions:View {
     let address:String
     let api:DwelAPI
-    let started:Bool
-    let start:()->Void
     let reload:() async->Void
     @State private var link:URL?
     @State private var confirm=false
     @State private var show=false
     @State private var issue=""
     var body:some View {
-        VStack {
-            HStack {
-                Button(started ? "/start":"Запустить",action:start).buttonStyle(.borderedProminent)
-                if link != nil {
-                    Button("Открыть мини-приложение"){confirm=true}.buttonStyle(.bordered)
-                }
+        Group {
+            if link != nil {
+                Button {confirm=true} label:{
+                    HStack(spacing:6){Image(systemName:"app.badge");Text("Открыть мини-приложение").fontWeight(.medium)}
+                        .font(.subheadline).padding(.horizontal,20).frame(minHeight:40).foregroundColor(.primary).floatingCapsule()
+                }.buttonStyle(.plain)
             }
             if !issue.isEmpty {Text(issue).font(.footnote)}
-        }.padding(6).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))
-        .task(id:started) {
+        }
+        .task(id:address) {
             do {
                 let data=try await api("bots/app",["username":String(address.dropFirst())])
                 let value=try JSONDecoder().decode([String:String].self,from:data)

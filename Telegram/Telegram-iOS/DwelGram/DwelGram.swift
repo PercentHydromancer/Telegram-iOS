@@ -29,8 +29,8 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         }
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
-                ThreadScreen(user:"Я",address:"Аня",fetch:{ _ in
-                    ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!"].enumerated().map { index, text in
+                ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",lastSeen:Int(Date().timeIntervalSince1970)-2220,fetch:{ _ in
+                    ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!", "Уже на месте", "Иду к мосту", "Я у фонтана", "Вижу тебя!"].enumerated().map { index, text in
                         Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
                 },photoData:{ _ in Data() },voiceData:{ _ in Data() },post:{ _,_ in },showProfile:{})
@@ -394,7 +394,7 @@ struct Messenger: View {
     }
 
     func thread(_ address: String) -> some View {
-        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, fetch: { before in
+        ThreadScreen(user: number, address: address, api:api, displayName: contacts[address] ?? peers[address]?.display, avatar:peers[address]?.avatar, verified:letters.contains{$0.recipient==address && $0.verified==true}, lastSeen:peers[address]?.lastSeen, fetch: { before in
             let data = try await request("messages", target: address, before: before)
             return try JSONDecoder().decode([Letter].self, from: data)
         }, photoData: { id in

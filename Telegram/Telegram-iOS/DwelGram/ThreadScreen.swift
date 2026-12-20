@@ -45,6 +45,50 @@ struct ThreadScreen: View {
     var displayName:String? = nil
     var avatar:String? = nil
     var verified:Bool = false
+    var lastSeen:Int?=nil
+    @State private var wallpaperPhase=0
+    @AppStorage("dwelMotion") private var motionEnabled=true
+    private var animated:Bool {motionEnabled && !reduce}
+    private var isBot:Bool {address.hasPrefix("@")}
+    private var peerName:String {
+        if user==address {return "Избранное"}
+        if let displayName,!displayName.isEmpty {return displayName}
+        return isSpace || isBot ? String(address.dropFirst()):displayPhone(address)
+    }
+    private var subtitle:String {
+        if isBot {return "бот"}
+        if isSpace {return address.hasPrefix("!") ? "канал":"группа"}
+        guard let lastSeen else{return ""}
+        let seconds=max(0,Int(Date().timeIntervalSince1970)-lastSeen)
+        if seconds<60 {return "в сети"}
+        let f=RelativeDateTimeFormatter()
+        f.locale=Locale(identifier:"ru_RU")
+        return "был(а) "+f.localizedString(for:Date(timeIntervalSince1970:Double(lastSeen)),relativeTo:Date())
+    }
+    private var chatHeader:some View {
+        HStack(spacing:8) {
+            GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
+            Spacer(minLength:0)
+            Button {if address.hasPrefix("+"){showProfile()}} label:{
+                VStack(spacing:0){
+                    HStack(spacing:4){Text(peerName).font(.system(size:16,weight:.semibold));if verified {BadgeMark()}}
+                    if !subtitle.isEmpty {Text(subtitle).font(.system(size:12)).foregroundStyle(.secondary)}
+                }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal,15).frame(minWidth:110,minHeight:44).floatingCapsule()
+            }.buttonStyle(.plain)
+            Spacer(minLength:0)
+            if isSpace {
+                Menu{
+                    Button("Голосовой чат в Jitsi"){callPrompt=true}
+                    Button("Поделиться прямым эфиром"){broadcasting=true}
+                } label:{Image(systemName:"video").foregroundColor(.primary).frame(width:44,height:44).floatingCapsule()}
+            } else if !isBot && address != user {
+                GlassControl(system:"phone",label:"Позвонить"){callPrompt=true}
+            }
+            Button {if address.hasPrefix("+"){showProfile()}} label:{
+                Portrait(name:peerName,avatar:avatar,side:40,identity:address).overlay(Circle().stroke(.white,lineWidth:2))
+            }.disabled(!address.hasPrefix("+"))
+        }.padding(.horizontal,16).frame(height:52)
+    }
     let fetch: (Int?) async throws -> [Letter]
     @StateObject private var recording=ClipRecorder()
     @State private var callPrompt=false
@@ -101,7 +145,15 @@ struct ThreadScreen: View {
         }
         if item.delivery != nil,let route=GiftRoute.parse(item.body) {
             TransferCard(letter:item,mine:item.sender==user,route:route,api:api).id(item.id)
-        } else {bubble(item,index:index).id(item.id)}
+        } else {
+            bubble(item,index:index).id(item.id)
+                .transition(animated ? .asymmetric(insertion:.scale(scale:0.87,anchor:item.sender==user ? .bottomTrailing:.bottomLeading).combined(with:.opacity),removal:.opacity):.identity)
+            if isBot && index>0 && item.sender==address && messages[index-1].sender==user &&
+                messages[index-1].body.split(whereSeparator:{$0.isWhitespace}).first=="/start" {
+                BotActions(address:address,api:api,reload:{await load()})
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
     }
 
 
@@ -111,14 +163,18 @@ struct ThreadScreen: View {
         do {
             let page = try await fetch(older ? messages.first?.id : nil)
             guard current == generation, !Task.isCancelled else { return }
+            let inserting = !older && !messages.isEmpty && (page.last?.id ?? 0) > (messages.last?.id ?? 0)
+            if inserting && animated && page.contains(where:{$0.sender==user && $0.id>(messages.last?.id ?? 0)}) {
+                withAnimation(.easeInOut(duration:0.52)){wallpaperPhase += 1}
+            }
             if older {
                 messages.insert(contentsOf: page, at: 0)
             } else {
                 if page.count == 100, let start = page.first?.id {
                     let updated=messages.filter { $0.id < start } + page
-                    if messages != updated {messages=updated}
+                    if messages != updated {withAnimation(inserting && animated ? .spring(response:0.31,dampingFraction:0.86):nil){messages=updated}}
                 } else {
-                    if messages != page {messages=page}
+                    if messages != page {withAnimation(inserting && animated ? .spring(response:0.31,dampingFraction:0.86):nil){messages=page}}
                 }
             }
             if older || messages.count <= 100 { more = page.count == 100 }
@@ -194,7 +250,7 @@ struct ThreadScreen: View {
                 } else if !item.body.isEmpty && !(item.photo==1 && item.body=="Стикер") { RichMessage(source:item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 HStack(spacing:1) {
                     Text(Date(timeIntervalSince1970:Double(item.sent)),style:.time)
-                    if mine {Image(systemName:"checkmark")}
+                    if mine {Image(systemName:"checkmark").font(.system(size:11,weight:.medium))}
                 }.font(.system(size:11)).foregroundColor(mine ? .green : .secondary).fixedSize()
             }
         }
@@ -216,36 +272,7 @@ struct ThreadScreen: View {
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
 
-    var body: some View {
-        VStack(spacing: 6) {
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 3) {
-                        if more { Button("Ранее") { Task { await load(older: true) } } }
-                        ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in
-                            entry(item,index)
-                        }
-                        Color.clear.frame(height:1).id("end").onAppear{nearEnd=true}.onDisappear{nearEnd=false}
-                    }.padding(.horizontal,10).padding(.vertical,8)
-                }
-                .onChange(of: messages.last?.id) { id in
-                    if id != nil && (nearEnd || messages.last?.sender==user) { reader.scrollTo("end", anchor: .bottom) }
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .overlay(alignment:.bottomTrailing) {
-                    if !nearEnd && !messages.isEmpty {
-                        Button {withAnimation(reduce ? nil:.easeOut(duration:0.23)){reader.scrollTo("end",anchor:.bottom)}} label:{
-                            Image(systemName:"chevron.down").font(.title3).foregroundStyle(.primary).frame(width:44,height:44).floatingCapsule()
-                        }.padding(.trailing,14).accessibilityLabel("К последнему сообщению")
-                    }
-                }
-                .refreshable { await load() }
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-
-            }
-            if address.hasPrefix("@") {
-                BotActions(address:address,api:api,started:messages.contains{$0.sender==user && $0.body.hasPrefix("/start")},start:{publish("/start")},reload:{await load()}).disabled(sending)
-            }
+    @ViewBuilder private var composer:some View {
             if let reply {
                 HStack {
                     Label(reply.body.isEmpty ? "Фотография" : reply.body,systemImage:"arrowshape.turn.up.left.fill").lineLimit(1)
@@ -272,10 +299,10 @@ struct ThreadScreen: View {
             if attachment != nil {
                 Button("Убрать фотографию") { selection = nil; attachment = nil }
             }
-            HStack {
+            HStack(spacing:6) {
                 if editing == nil && recording.clip==nil && !recording.capturing && !recording.pending {
                     PhotosPicker(selection: $selection, matching: .images) {
-                        bundledArt("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:27,height:27).foregroundStyle(Color.primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
+                        bundledArt("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:27,height:27).foregroundStyle(Color.primary).frame(width:40,height:40).floatingCapsule()
                     }
                 }
                 Text(draft + " ")
@@ -287,12 +314,12 @@ struct ThreadScreen: View {
                             .font(.body).lineLimit(1...5).focused($typing)
                             .onChange(of:typing){ value in if value {emojiShown=false} }
                     }
-                    .padding(.leading,14).padding(.trailing,78).padding(.vertical,8)
+                    .padding(.leading,14).padding(.trailing,canGift || !draft.isEmpty ? 78:40).padding(.vertical,8)
                     .overlay(alignment:.trailing) {
                         HStack(spacing:0){
                             if canGift {
                                 Button {shop=true} label:{Image(systemName:"gift").font(.title3).frame(width:38,height:40)}.accessibilityLabel("Отправить подарок")
-                            } else {FormatDraft(draft:$draft)}
+                            } else if !draft.isEmpty {FormatDraft(draft:$draft)}
                             Button {typing=false;withAnimation(reduce ? nil:.easeInOut(duration:0.2)){emojiShown.toggle()}} label:{
                                 bundledArt("DGAccessoryIconStickers").renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).frame(width:40,height:40)
                             }.accessibilityLabel("Эмодзи")
@@ -304,21 +331,59 @@ struct ThreadScreen: View {
                         if recording.capturing {recording.finish()} else {recording.start()}
                     } label:{
                         Group { if recording.capturing {Image(systemName:"stop.fill")} else {bundledArt("DGIconMicrophone").renderingMode(.template).resizable().scaledToFit().frame(width:25,height:25)} }.font(.title2)
-                            .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).background(.regularMaterial,in:Circle())
+                            .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).floatingCapsule()
                     }.disabled(recording.pending)
                 } else {
                     Button {submit()} label:{
                         Image(systemName:editing==nil ? "arrow.up.circle.fill":"checkmark.circle.fill").font(.title)
                     }.disabled(recording.capturing || recording.pending || (recording.clip==nil && attachment==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                 }
-            }.disabled(sending).padding(.horizontal).padding(.bottom, 8)
+            }.disabled(sending).padding(.horizontal,24).padding(.bottom,3)
             if emojiShown {EmojiPanel(draft:$draft,shown:$emojiShown,owner:user,custom:{data in publish("Стикер",photo:data)}) {name in
                 guard editing==nil else {feedback="Завершите редактирование";return}
                 publish(DwelSticker.message(name))
             }.disabled(sending)}
+    }
+    var body: some View {
+        VStack(spacing: 4) {
+            chatHeader
+            GeometryReader { geometry in
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(spacing: 3) {
+                        if more { Button("Ранее") { Task { await load(older: true) } } }
+                        ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in
+                            entry(item,index)
+                        }
+                        Color.clear.frame(height:1).id("end").onAppear{nearEnd=true}.onDisappear{nearEnd=false}
+                    }.padding(.horizontal,10).padding(.vertical,8).frame(minHeight:geometry.size.height,alignment:.bottom)
+                }
+                .onChange(of: messages.last?.id) { id in
+                    if id != nil && (nearEnd || messages.last?.sender==user) { reader.scrollTo("end", anchor: .bottom) }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment:.bottomTrailing) {
+                    if !nearEnd && !messages.isEmpty {
+                        Button {withAnimation(reduce ? nil:.easeOut(duration:0.23)){reader.scrollTo("end",anchor:.bottom)}} label:{
+                            Image(systemName:"chevron.down").font(.title3).foregroundStyle(.primary).frame(width:44,height:44).floatingCapsule()
+                        }.padding(.trailing,14).accessibilityLabel("К последнему сообщению")
+                    }
+                }
+                .refreshable { await load() }
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+
+            }
+            }
+            if isBot && messages.isEmpty {
+                Button {publish("/start")} label:{
+                    Text("Запустить").font(.headline).frame(maxWidth:.infinity,minHeight:48).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
+                }.disabled(sending).padding(.horizontal,16).padding(.bottom,5)
+            } else {
+                composer
+            }
         }
-        .background(ChatWallpaper().ignoresSafeArea())
-        .navigationTitle("")
+        .background(ChatWallpaper(phase:wallpaperPhase).ignoresSafeArea())
+        .toolbar(.hidden,for:.navigationBar)
         .task(id: selection) {
             attachment = nil
             guard let selected = selection else { return }
@@ -333,34 +398,11 @@ struct ThreadScreen: View {
             if jpeg.count <= 2100000 { attachment = jpeg }
             else { feedback = "Фотография слишком большая." }
         }.navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.ultraThinMaterial,for:.navigationBar)
+
         .sheet(isPresented:$shop,onDismiss:{Task{await load()}}){
             NavigationStack {
                 GiftShop(api:api,number:address,name:displayName ?? displayPhone(address),avatar:avatar)
                     .toolbar{ToolbarItem(placement:.cancellationAction){Button("Закрыть"){shop=false}}}
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement:.navigationBarTrailing) {
-                if !address.hasPrefix("@") && address != user {
-                    if isSpace {
-                        Menu {
-                            Button("Голосовой чат в Jitsi"){callPrompt=true}
-                            Button("Поделиться прямым эфиром"){broadcasting=true}
-                        } label:{Image(systemName:"video")}
-                    } else {Button {callPrompt=true} label:{Image(systemName:"phone")}}
-                }
-            }
-            ToolbarItem(placement:.principal) {
-                Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    HStack(spacing:4){ Text(displayName?.isEmpty == false ? displayName! : displayPhone(address)).font(.headline);if verified {BadgeMark()} }.foregroundStyle(Color.primary)
-                        .lineLimit(1).frame(height:44)
-                }
-            }
-            ToolbarItem(placement:.navigationBarTrailing) {
-                Button {if address.hasPrefix("+"){showProfile()}} label:{
-                    Portrait(name:displayName ?? address,avatar:avatar,side:38,identity:address).overlay(Circle().stroke(.white,lineWidth:2))
-                }.disabled(!address.hasPrefix("+"))
             }
         }
         .onDisappear {recording.discard()}

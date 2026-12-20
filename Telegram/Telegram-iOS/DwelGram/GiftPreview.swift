@@ -35,7 +35,7 @@ struct GiftPreview: View {
             case "-DwelSamplemini","-DwelSampleconfirm":
                 MiniBrowser(url:URL(string:"https://dwelgram-mobile-api.onrender.com/mini")!,bot:"@examplebot",api:data,reload:{})
             case "-DwelSampletransfer":
-                ThreadScreen(user:"Я",address:"Аня",api:data,fetch:{_ in
+                ThreadScreen(user:"Я",address:"+700000001",api:data,displayName:"Аня",lastSeen:Int(Date().timeIntervalSince1970)-2220,fetch:{_ in
                     [Letter(id:1,sent:1700000000,photo:nil,sender:"Аня",recipient:"Я",body:GiftRoute.base+sample,delivery:"transfer",giver:"Аня"),
                      Letter(id:2,sent:1700000200,photo:nil,sender:"Я",recipient:"Аня",body:GiftRoute.base+sample,delivery:"transfer",giver:"Саша")]
                 },photoData:{_ in Data()},voiceData:{_ in Data()},post:{_,_ in},showProfile:{})
