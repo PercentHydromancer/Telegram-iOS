@@ -1,14 +1,26 @@
 # DwelGram для iPhone
 
-[Скачать ZIP с IPA](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746253/artifacts/17389902006) · [Скачать исходники с зависимостями](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746169/artifacts/17388878176) · [Открыть бота в Telegram](https://t.me/DwelGarmAuthBot?start=dwelgram) · [Посмотреть 125 коллекций](collections.md)
+[Скачать ZIP с IPA](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073474/artifacts/17410995698) · [Скачать исходники с зависимостями](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073475/artifacts/17409657816) · [Открыть бота в Telegram](https://t.me/DwelGarmAuthBot?start=dwelgram) · [Посмотреть 125 коллекций](collections.md)
 
-Сборка [9c38c675](https://github.com/PercentHydromancer/Telegram-iOS/commit/9c38c675) для iOS 16 и новее. Войдите в GitHub, скачайте ZIP и распакуйте его в «Файлах». Внутри находится неподписанный `DwelGram-unsigned.ipa` размером 114,72 МБ. Для установки на iPhone нужна подпись Apple. Ссылки действуют, пока GitHub хранит артефакты.
+Сборка №47 [f7c66e13](https://github.com/PercentHydromancer/Telegram-iOS/commit/f7c66e13) для iOS 16 и новее. Войдите в GitHub, скачайте ZIP и распакуйте его в «Файлах». Внутри находится неподписанный `DwelGram-unsigned.ipa` размером 114,82 МБ. Для установки на iPhone нужна подпись Apple. Ссылки действуют, пока GitHub хранит артефакты.
 
 | Чат | Настройки | Мой профиль |
 | --- | --- | --- |
 | [![Диалог](thread.png)](thread.png) | [![Настройки](settings.png)](settings.png) | [![Профиль](profile.png)](profile.png) |
 
-Снимки сделаны в [симуляторе iPhone](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746241) с тестовыми данными. Имена, цены, сообщения, владельцы и номера в галерее приведены для примера. На сервере объявления появляются только после публикации владельцем. В симуляторе используется облегчённый вариант рендеринга фона. Полная сборка для iPhone использует GradientBackground из Telegram iOS.
+Все 33 снимка сделаны в [симуляторе iPhone](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073502) с тестовыми данными. Имена, цены, сообщения, владельцы и номера в галерее приведены для примера. На сервере объявления появляются только после публикации владельцем. В симуляторе используется облегчённый вариант рендеринга фона. Полная сборка для iPhone использует GradientBackground из Telegram iOS.
+
+## Чаты, профиль и стикеры
+
+| Ответ на сообщение | Анимированные эмодзи | Карточка номера |
+| --- | --- | --- |
+| [![Ответ](reply.png)](reply.png) | [![Эмодзи](emoji.png)](emoji.png) | [![Номер](number.png)](number.png) |
+
+* При отправке текста на месте галочки появляются часы. Если передать сообщение не удалось, текст возвращается в поле ввода. Смахните сообщение влево, чтобы ответить. Нажмите на цитату для перехода к исходному сообщению. Если оно далеко, приложение догрузит до десяти страниц истории.
+* В списке чатов показано число непрочитанных входящих сообщений на этом устройстве. Сервер отдаёт последние 100 сообщений. Знак «+» указывает на возможные более ранние сообщения. На вкладке «Чаты» указано число непрочитанных диалогов.
+* Удерживайте стикер для предпросмотра. Недавние стикеры сохраняются на устройстве отдельно для каждого аккаунта. Кнопка «+» добавляет стикер из фотографии.
+* Нажмите на аватар или потяните его вниз. В просмотрщике можно увеличивать фото двумя пальцами, делиться им и сохранять в «Фото». Чтобы закрыть просмотр, смахните вниз.
+* В профиле нажмите на номер или имя пользователя, чтобы скопировать их или свой ID. Экран номера показывает сведения DwelGram.
 
 ## Маркет и оплата
 
@@ -20,7 +32,7 @@
 
 1. В «Неулучшенных» выберите базовый подарок. Перед списанием проверьте получателя, цену и баланс. Нажатие «Посмотреть» после покупки открывает экземпляр с присвоенным номером.
 2. В «Моём профиле» выберите «Подарки» и нужный номер. Нажмите «Улучшить бесплатно» и подтвердите. Анимация сопровождает переход к коллекционному виду. Номер и ссылка остаются прежними.
-3. «Улучшенные» показывают объявления участников. Можно выбрать коллекцию, модель, фон, узор и сортировку по цене. Если ничего не выставлено, счётчик предложений показывает ноль.
+3. «Улучшенные» показывают объявления участников. Удерживайте карточку для предпросмотра, копирования и отправки ссылки. Если видны две цены, при покупке выберите валюту и подтвердите сумму. Можно выбрать коллекцию, модель, фон, узор и сортировку по цене. Если ничего не выставлено, счётчик предложений показывает ноль.
 4. При выставлении подарка на продажу владелец назначает цену в звёздах и может включить «Принимать также GRAM». Продавец получит ту валюту, которой заплатил покупатель. Предложения своей цены доступны в звёздах.
 
 | Покупка | Улучшение | Деньги |
@@ -103,18 +115,22 @@
 
 ## Проверка
 
-[Сборка IPA](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746253) · [Архив исходников](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746169) · [Проверка интерфейса для arm64](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50683746220)
+В файле для iPhone проверены 397 анимаций из репозитория и 261 анимация подарков. База вариантов содержит 8 059 моделей и 26 527 узоров. В полной сборке есть библиотеки TelegramUI, TelegramCore и Postbox. Физический iPhone для тестирования не использовался.
+
+[Сборка IPA](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073474) · [Архив исходников](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073475) · [Проверка интерфейса для arm64](https://github.com/PercentHydromancer/Telegram-iOS/actions/runs/50735073522)
 
 SHA-256 файла `DwelGram-unsigned.ipa` после распаковки
 
 ```text
-3f6d5e95c11dd9c2f1659d41256efcf8412157768ea946a28e2ffc45d5d45103
+bcc9ad54e9956891ad7dce4016e88f35c251640858e79d91dab466653e58ebbd
 ```
 
-Дерево исходников включает 56 301 файлов исходного проекта с зависимостями. Архив содержит 56 960 файлов. Часть функций серверов Telegram недоступна в собственной сети DwelGram. Подробнее о компонентах и хранении данных рассказано в [описании проекта](../../DwelGram/README.md).
+Дерево исходников включает 56 301 файлов исходного проекта с зависимостями. Архив содержит 56 970 файлов. Часть функций серверов Telegram недоступна в собственной сети DwelGram. Подробнее о компонентах и хранении данных рассказано в [описании проекта](../../DwelGram/README.md).
 
 За основу сетки взят [экран выбора подарка](../../submodules/TelegramUI/Components/Gifts/GiftOptionsScreen/Sources/GiftOptionsScreen.swift). Минимальная высота базовой карточки — 154 пункта, интервал — 10, боковые отступы — 16. Для баланса использована [иконка GRAM](../../submodules/TelegramUI/Images.xcassets/Settings/Gram.imageset/GramsSettings@3x.png) из репозитория.
 
 Сценарии [улучшения](https://core.telegram.org/api/gifts#upgrade-a-gift-to-a-collectible-gift) и [просмотра вариантов](https://core.telegram.org/api/gifts#listing-all-possible-collectible-variants) сверены с документацией Telegram. Операции DwelGram обрабатывает собственный сервер.
+
+Для ответа свайпом использованы пороги в 45 и 60 пунктов и формула замедления из [ChatMessageBubbleItemNode](../../submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift). Цвета исходящих сообщений, времени и галочки взяты из [DefaultDayPresentationTheme](../../submodules/TelegramPresentationData/Sources/DefaultDayPresentationTheme.swift). Значки ответа, отправки и закрепления экспортированы из каталога TelegramUI [скриптом проекта](../../DwelGram/import_artwork.py).
 
 При сверке интерфейса использованы материалы Telegram о [дизайне iOS](https://telegram.org/blog/new-design-ai-summaries), [командах и кнопках](https://telegram.org/blog/welcome-messages-buttons-TG-13), [редакторе сообщений](https://telegram.org/blog/communities-editor-invisible-messages), [подарках](https://telegram.org/blog/collectible-gifts-and-more), [предложениях цены](https://telegram.org/blog/passkeys-and-gift-offers) и [авторизации](https://core.telegram.org/api/auth).
