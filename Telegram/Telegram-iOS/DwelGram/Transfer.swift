@@ -142,7 +142,7 @@ struct TransferCard:View {
                 else if failed {Text("Открыть подарок").padding().background(.regularMaterial,in:Capsule())}
                 else {
                     let isTransfer=letter.delivery=="transfer"
-                    RoundedRectangle(cornerRadius:24).fill(.ultraThinMaterial).frame(width:224,height:isTransfer ? 324:254)
+                    RoundedRectangle(cornerRadius:24).fill(.ultraThinMaterial).frame(width:224,height:isTransfer ? 340:266)
                         .overlay{ProgressView()}
                 }
             }.buttonStyle(DGPressStyle())

@@ -84,6 +84,7 @@ struct ThreadScreen: View {
     @State private var focusMessage:Int?
     @State private var flash:Int?
     @State private var didPosition=false
+    @State private var pendingText:String?
     @Environment(\.colorScheme) private var scheme
     @AppStorage("dwelMotion") private var motionEnabled=true
     private var animated:Bool {motionEnabled && !reduce}
@@ -238,15 +239,23 @@ struct ThreadScreen: View {
     func submit(remove: Int? = nil) {
         guard !sending else { return }
         sending = true
+        let text=draft
+        let optimistic=remove==nil && editing==nil && recording.clip==nil && attachment==nil && !text.isEmpty
+        if optimistic {
+            withAnimation(animated ? .spring(response:0.26,dampingFraction:0.86):nil) {
+                pendingText=text
+                draft=""
+            }
+        }
         Task { @MainActor in
-            defer { sending = false }
+            defer { sending = false;pendingText=nil }
             do {
                 if let remove {
                     try await post("change",["id":String(remove)])
                 } else if let editing {
                     try await post("change",["id":String(editing),"body":draft])
                 } else {
-                    var fields = ["number":address,"body":draft]
+                    var fields = ["number":address,"body":text]
                     if let reply {fields["replyTo"]=String(reply.id)}
                     if let audio=recording.clip {fields["voice"]=audio.base64EncodedString()}
                     if let attachment { fields["photo"] = attachment.base64EncodedString() }
@@ -259,7 +268,24 @@ struct ThreadScreen: View {
                 if remove == nil || remove == editing { draft = ""; editing = nil }
                 if let remove { messages.removeAll { $0.id == remove } }
                 await load()
-            } catch { feedback = error.localizedDescription }
+            } catch {
+                if optimistic {draft=text}
+                feedback=error.localizedDescription
+            }
+        }
+    }
+
+    @ViewBuilder private var pendingBubble:some View {
+        if let text=pendingText {
+            HStack(alignment:.bottom,spacing:6) {
+                Text(verbatim:text).font(.system(size:size)).lineLimit(5)
+                Image(systemName:"clock").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal,10).padding(.vertical,6)
+            .background(ChatPreferences.tint(bubble),in:BubbleContour(mine:true,above:false,below:false,radius:radius))
+            .padding(.leading,48).frame(maxWidth:.infinity,alignment:.trailing)
+            .transition(.move(edge:.bottom).combined(with:.opacity))
+            .accessibilityLabel("Отправка сообщения")
         }
     }
 
@@ -347,7 +373,7 @@ struct ThreadScreen: View {
                 Button("Удалить у всех", role: .destructive) { submit(remove: item.id) }
             }
         }
-        .padding(.top,above ? 0:3)
+        .padding(.top,above ? 0:2)
         .padding(mine ? .leading : .trailing, 48)
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
@@ -410,7 +436,7 @@ struct ThreadScreen: View {
                         }.foregroundStyle(.secondary)
                     }
                     .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
-                if editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                if pendingText==nil && editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                     Button {
                         if recording.capturing {recording.finish()} else {recording.start()}
                     } label:{
@@ -446,8 +472,12 @@ struct ThreadScreen: View {
                         ForEach(Array(messages.enumerated()),id: \.element.id) { index,item in
                             entry(item,index)
                         }
+                        pendingBubble
                         Color.clear.frame(height:1).id("end").onAppear{nearEnd=true}.onDisappear{nearEnd=false}
                     }.padding(.horizontal,10).padding(.vertical,8).frame(minHeight:geometry.size.height,alignment:.bottom)
+                }
+                .onChange(of:pendingText) { text in
+                    if text != nil {withAnimation(animated ? .easeOut(duration:0.2):nil){reader.scrollTo("end",anchor:.bottom)}}
                 }
                 .onChange(of: messages.last?.id) { id in
                     guard id != nil else{return}

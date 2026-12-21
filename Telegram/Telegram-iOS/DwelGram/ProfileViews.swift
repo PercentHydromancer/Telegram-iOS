@@ -338,12 +338,18 @@ struct IdentityDetails:View {
     var body:some View {
         ScrollView {
             VStack(spacing:12){
-                DwelMotion(name:username != nil ? "anim_collectible_username":unique ? "IntroFragment":"IntroPhone")
-                    .frame(width:105,height:105).accessibilityHidden(true)
+                if unique {
+                    Gram.icon(85).frame(width:105,height:105)
+                        .background {StarScene(avatarOnly:true).frame(width:368,height:175).allowsHitTesting(false)}
+                        .accessibilityHidden(true)
+                } else {
+                    DwelMotion(name:username==nil ? "IntroPhone":"anim_collectible_username")
+                        .frame(width:105,height:105).accessibilityHidden(true)
+                }
                 Text(username==nil ? displayPhone(value):value).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.7)
                 Text(title).font(.headline)
                 if username==nil && unique {
-                    Text("Этот номер действует внутри DwelGram. Покупка на Fragment не подтверждена.")
+                    Text("Этот номер выпущен в DwelGram и используется только здесь.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if unique {
                     Text("Имя назначено разработчиком DwelGram.").font(.subheadline).foregroundStyle(.secondary)

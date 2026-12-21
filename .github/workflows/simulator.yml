@@ -61,7 +61,7 @@ jobs:
             capture_screen "$mode"
           done
           xcrun simctl ui "$id" appearance light
-          for mode in code warning number reply emoji gram base checkout upgrade stars shop phone bot father thread stickers variants market gift transfer contacts calls dialogs settings edit birthday profile status options mini confirm; do
+          for mode in edit number thread reply emoji transfer code warning gram base checkout upgrade stars shop phone bot father stickers variants market gift contacts calls dialogs settings birthday profile status options mini confirm; do
             args=("-DwelSample$mode")
             case "$mode" in
               code) args=(-DwelCodePreview);;

@@ -110,13 +110,12 @@ struct ProfileEditor:View {
                 Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.").dgFooter()
                 DGCard {
                     HStack(alignment:.bottom) {
-                        // Let the mirror size the field even when an existing bio arrives after the first layout.
-                        Text(verbatim:(fields["bio"] ?? "")+" ").font(.body).lineLimit(2...5)
-                            .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading).hidden()
-                            .overlay(alignment:.topLeading) {
-                                TextField("О себе",text:bind("bio"),axis:.vertical).lineLimit(2...5)
-                                    .font(.body).fixedSize(horizontal:false,vertical:true)
+                        ZStack(alignment:.topLeading) {
+                            if (fields["bio"] ?? "").isEmpty {
+                                Text("О себе").foregroundColor(Color(uiColor:.placeholderText)).allowsHitTesting(false)
                             }
+                            BioEditor(text:bind("bio")).frame(minHeight:42)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
                         let left=70-(fields["bio"] ?? "").count
                         if left<20 {Text(String(left)).font(.footnote).foregroundColor(left<0 ? .red:.secondary)}
                     }.padding(.horizontal,16).padding(.vertical,14).frame(minHeight:70)
@@ -242,5 +241,44 @@ extension View {
     func dgFooter()->some View {
         self.font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
             .padding(.horizontal,16).padding(.top,7).padding(.bottom,30)
+    }
+}
+
+// UITextView measures the actual wrapped text, including pasted line breaks,
+// when the saved profile becomes available after the initial SwiftUI layout.
+@available(iOS 16.0,*)
+private struct BioEditor:UIViewRepresentable {
+    @Binding var text:String
+    final class Coordinator:NSObject,UITextViewDelegate {
+        var binding:Binding<String>
+        init(_ value:Binding<String>) {binding=value}
+        func textViewDidChange(_ view:UITextView) {binding.wrappedValue=view.text}
+    }
+    func makeCoordinator()->Coordinator {Coordinator($text)}
+    func makeUIView(context:Context)->UITextView {
+        let view=UITextView()
+        view.delegate=context.coordinator
+        view.isScrollEnabled=false
+        view.backgroundColor = .clear
+        view.textColor = .label
+        view.font = .preferredFont(forTextStyle:.body)
+        view.adjustsFontForContentSizeCategory=true
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding=0
+        view.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        view.accessibilityLabel="О себе"
+        return view
+    }
+    func updateUIView(_ view:UITextView,context:Context) {
+        context.coordinator.binding=$text
+        if view.text != text && view.markedTextRange==nil {
+            view.text=text
+            view.invalidateIntrinsicContentSize()
+        }
+    }
+    func sizeThatFits(_ proposal:ProposedViewSize,uiView:UITextView,context:Context)->CGSize? {
+        guard let width=proposal.width,width.isFinite,width>0 else{return nil}
+        let height=uiView.sizeThatFits(CGSize(width:width,height:CGFloat.greatestFiniteMagnitude)).height
+        return CGSize(width:width,height:max(42,ceil(height)))
     }
 }
