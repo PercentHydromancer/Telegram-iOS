@@ -18,6 +18,15 @@ struct BotFather:View {
     @State private var started=false
     @State private var input=""
     @State private var history=[String]()
+    @State private var timestamps=[Int]()
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("dwelBubble") private var bubbleIndex=0
+    @AppStorage("dwelRadius") private var radius=16.0
+    @AppStorage("dwelSize") private var size=17.0
+    private func append(_ text:String) {
+        timestamps.append(Int(Date().timeIntervalSince1970))
+        history.append(text)
+    }
     @State private var manage=false
     @State private var phaseIndex=0
     @FocusState private var keyboard:Bool
@@ -29,30 +38,30 @@ struct BotFather:View {
         withAnimation(motion && !reduce ? .spring(response:0.31,dampingFraction:0.84):nil){
             if motion && !reduce {phaseIndex+=1}
             if !started {UserDefaults.standard.set(true,forKey:startKey);started=true}
-            history.append(">"+command)
+            append(">"+command)
             switch command.lowercased() {
             case "/start","/help":
                 creating=false;manage=false;label=""
-                history.append("Добро пожаловать! Я помогу создать бота для DwelGram и настроить его команды.\n\n/newbot — создать бота\n/mybots — управлять ботами\n/cancel — отменить действие")
+                append("Добро пожаловать! Я помогу создать бота для DwelGram и настроить его команды.\n\n/newbot — создать бота\n/mybots — управлять ботами\n/cancel — отменить действие")
             case "/newbot":
                 creating=true;label="";manage=false
-                history.append("Как назовём нового бота?")
+                append("Как назовём нового бота?")
                 keyboard=true
             case "/mybots":
                 creating=false;manage=true
-                history.append(bots.isEmpty ? "У вас пока нет ботов. Создать первого можно командой /newbot.":"Выберите бота для настройки.")
+                append(bots.isEmpty ? "У вас пока нет ботов. Создать первого можно командой /newbot.":"Выберите бота для настройки.")
             case "/cancel":
-                creating=false;manage=false;label="";history.append("Действие отменено.")
+                creating=false;manage=false;label="";append("Действие отменено.")
             default:
-                if !creating { history.append("Список команд доступен по /help.");return }
+                if !creating { append("Список команд доступен по /help.");return }
                 if label.isEmpty {
-                    guard command.count<=48 else {history.append("Введите название до 48 символов.");return}
+                    guard command.count<=48 else {append("Введите название до 48 символов.");return}
                     label=command
-                    history.append("Теперь выберите имя пользователя. Оно должно заканчиваться на bot, например WeatherBot.")
+                    append("Теперь выберите имя пользователя. Оно должно заканчиваться на bot, например WeatherBot.")
                 } else {
                     let handle=command.hasPrefix("@") ? String(command.dropFirst()):command
                     guard handle.lowercased().hasSuffix("bot"),handle.range(of:"^[A-Za-z][A-Za-z0-9_]{4,31}$",options:.regularExpression) != nil else {
-                        history.append("Начните с латинской буквы. Допускаются буквы, цифры и подчёркивания. Длина от 5 до 32 символов, окончание bot.")
+                        append("Начните с латинской буквы. Допускаются буквы, цифры и подчёркивания. Длина от 5 до 32 символов, окончание bot.")
                         return
                     }
                     keyboard=false
@@ -87,7 +96,7 @@ struct BotFather:View {
                 let result=try JSONDecoder().decode([String:String].self,from:data)
                 key=result["token"] ?? ""
                 issued=result["username"] ?? ""
-                history.append("Готово! Ключ для "+issued+" создан.")
+                append("Готово! Ключ для "+issued+" создан.")
                 manage=true
                 copied=false
                 label="";username="";creating=false
@@ -98,8 +107,8 @@ struct BotFather:View {
 
     private func bubble<Content:View>(_ mine:Bool=false,@ViewBuilder content:()->Content)->some View {
         VStack(alignment:.leading,spacing:9){content()}
-            .padding(.horizontal,12).padding(.vertical,8)
-            .background(mine ? ChatPreferences.tint(0):DGLayout.surface,in:BubbleContour(mine:mine,above:false,below:false,radius:17))
+            .padding(.horizontal,10).padding(.vertical,6)
+            .background(mine ? ChatPreferences.tint(bubbleIndex):DGLayout.surface,in:BubbleContour(mine:mine,above:false,below:false,radius:radius))
             .padding(mine ? .leading:.trailing,36)
             .frame(maxWidth:.infinity,alignment:mine ? .trailing:.leading)
     }
@@ -120,7 +129,7 @@ struct BotFather:View {
             Button("/newbot"){send("/newbot")}
             Button("/mybots"){send("/mybots")}
             Link("Bot API",destination:URL(string:"https://github.com/PercentHydromancer/Telegram-iOS/blob/dwelgram/DwelGram/BotAPI.md")!)
-        }.font(.subheadline.weight(.medium)).padding(.horizontal,14).frame(height:38).floatingCapsule()
+        }.font(.subheadline.weight(.medium)).padding(.horizontal,14).frame(height:44).floatingCapsule()
     }
     private var dialog:some View {
         ScrollViewReader{proxy in
@@ -133,7 +142,11 @@ struct BotFather:View {
                         ForEach(history.indices,id:\.self){i in
                             let line=history[i]
                             let mine=line.hasPrefix(">")
-                            bubble(mine){Text(mine ? String(line.dropFirst()):line).textSelection(.enabled)}
+                            bubble(mine){
+                                DGChatText(source:mine ? String(line.dropFirst()):line,seconds:timestamps[i],
+                                           mine:mine,size:size,green:mine && scheme == .light && bubbleIndex==0)
+                                    .textSelection(.enabled)
+                            }
                         }
                         if !key.isEmpty {secret}
                         if !errorText.isEmpty {bubble {Text(errorText).foregroundColor(.red)}}
@@ -176,17 +189,22 @@ struct BotFather:View {
                     } label:{Image(systemName:"line.3.horizontal").frame(width:42,height:42).floatingCapsule()}
                     TextField("Сообщение",text:$input).autocorrectionDisabled().textInputAutocapitalization(.never).focused($keyboard).submitLabel(.send).onSubmit{send(input)}
                         .padding(.horizontal,14).frame(height:42).background(DGLayout.surface,in:Capsule())
-                    Button {send(input)} label:{Image(systemName:"arrow.up.circle.fill").font(.system(size:36))}.disabled(working || input.isEmpty)
+                    Button {send(input)} label:{
+                        DGIcon("SendIcon",21).foregroundColor(.white).frame(width:40,height:40).background(DGLayout.blue,in:Circle())
+                    }.disabled(working || input.isEmpty).opacity(input.isEmpty ? 0.5:1).accessibilityLabel("Отправить")
                 }.padding(.horizontal,16)
             } else {
-                Button {send("/start")} label:{Text("Запустить").font(.headline).frame(maxWidth:.infinity,minHeight:48).foregroundColor(.white).background(DGLayout.blue,in:Capsule())}.padding(.horizontal,16)
+                Button("Запустить"){send("/start")}.buttonStyle(DGPrimary()).padding(.horizontal,16)
             }
         }.background(ChatWallpaper(phase:phaseIndex).ignoresSafeArea()).toolbar(.hidden,for:.navigationBar)
         .task {
             #if targetEnvironment(simulator)
             if owner=="preview" && history.isEmpty {send("/start")}
             #endif
-            if history.isEmpty && UserDefaults.standard.bool(forKey:startKey){send("/start")}
+            if history.isEmpty && UserDefaults.standard.bool(forKey:startKey){
+                started=true
+                append("Создайте нового бота с помощью /newbot или откройте список своих ботов командой /mybots.")
+            }
             do {try await reload()} catch {errorText=error.localizedDescription}
         }
         .onDisappear {key=""}

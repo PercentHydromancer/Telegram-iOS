@@ -40,7 +40,7 @@ struct DialogLine: View {
                 }
             VStack(alignment:.leading,spacing:2) {
                 HStack(spacing:4) {
-                    Text(title).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                    Text(title).font(.system(size:16.5,weight:.semibold)).lineLimit(1)
                     if let flag=item.warning {WarningMark(flag:flag)} else if item.verified==true {BadgeMark()}
                     Spacer(minLength:2)
                     if mine && address != user {Image(systemName:"checkmark").font(.system(size:12,weight:.semibold)).foregroundColor(Color(dgRGB:0x19c700))}
@@ -50,8 +50,11 @@ struct DialogLine: View {
                     VStack(alignment:.leading,spacing:1) {
                         if let alias=item.alias {Text("@"+alias).font(.system(size:14)).lineLimit(1)}
                         if preview {
-                            (Text(mine && address != user ? "Вы: ":"").foregroundColor(.primary) + Text(verbatim:summary).foregroundColor(.secondary))
-                                .font(.system(size:15)).lineLimit(item.alias==nil ? 2:1)
+                            HStack(alignment:.firstTextBaseline,spacing:3){
+                                if item.voice==1 {DGIcon("VoiceMessageIcon",16).foregroundColor(DGLayout.blue)}
+                                (Text(mine && address != user ? "Вы: ":"").foregroundColor(.primary) + Text(verbatim:summary).foregroundColor(.secondary))
+                                    .font(.system(size:15)).lineLimit(item.alias==nil ? 2:1)
+                            }
                         }
                     }
                     Spacer(minLength:0)
@@ -62,7 +65,7 @@ struct DialogLine: View {
                             .accessibilityLabel("Непрочитанные сообщения "+badge.label)
                     }
                 }
-            }
+            }.frame(maxWidth:.infinity,minHeight:60,alignment:.topLeading)
         }.padding(.vertical,4)
     }
 }
@@ -104,25 +107,29 @@ struct ThreadScreen: View {
         f.locale=Locale(identifier:"ru_RU")
         return "был(а) "+f.localizedString(for:Date(timeIntervalSince1970:Double(lastSeen)),relativeTo:Date())
     }
+    @State private var conversationInfo=false
+    private func viewInfo(){
+        if isBot || isSpace {conversationInfo=true} else {showProfile()}
+    }
     private var chatHeader:some View {
         let side:CGFloat=(isBot || address==user) ? 76:92
         return HStack(spacing:4) {
             Button {dismiss()} label:{
                 HStack(spacing:4) {
-                    Image(systemName:"chevron.left").font(.system(size:19,weight:.medium))
+                    DGIcon("NavBack",30)
                     if otherUnread>0 {
                         Text(otherUnread>999 ? "999+":String(otherUnread)).font(.system(size:13,weight:.medium))
                             .foregroundStyle(Color(uiColor:.systemBackground)).padding(.horizontal,6)
                             .frame(minHeight:19).background(Color.primary,in:Capsule())
                     }
-                }.padding(.horizontal,12).frame(minWidth:44,minHeight:44).floatingCapsule()
+                }.padding(.horizontal,otherUnread>0 ? 8:7).frame(minWidth:44,minHeight:44).foregroundColor(.primary).floatingCapsule()
             }.buttonStyle(.plain).frame(width:side,alignment:.leading).accessibilityLabel("Назад, непрочитанных чатов "+String(otherUnread))
-            Button {showProfile()} label:{
+            Button {viewInfo()} label:{
                 VStack(spacing:0){
-                    HStack(spacing:4){Text(peerName).font(.system(size:16,weight:.semibold));if let warning {WarningMark(flag:warning)} else if verified {BadgeMark()}}
+                    HStack(spacing:4){Text(peerName).font(.system(size:17,weight:.semibold));if let warning {WarningMark(flag:warning)} else if verified {BadgeMark()}}
                     if !subtitle.isEmpty {Text(subtitle).font(.system(size:12)).foregroundColor(subtitle=="в сети" ? DGLayout.blue:.secondary)}
-                }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,12).frame(minHeight:44).floatingCapsule()
-            }.buttonStyle(.plain).allowsHitTesting(address.hasPrefix("+")).frame(maxWidth:.infinity)
+                }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,12).frame(maxWidth:.infinity,minHeight:44).floatingCapsule()
+            }.buttonStyle(DGPressStyle()).frame(maxWidth:.infinity).accessibilityLabel("Профиль "+peerName)
             HStack(spacing:6) {
             if isSpace {
                 Menu{
@@ -132,11 +139,12 @@ struct ThreadScreen: View {
             } else if !isBot && address != user {
                 GlassControl(system:"phone",label:"Позвонить"){callPrompt=true}
             }
-            Button {showProfile()} label:{
+            Button {viewInfo()} label:{
                 Portrait(name:peerName,avatar:avatar,side:40,identity:address).overlay(Circle().stroke(.white,lineWidth:2))
-            }.allowsHitTesting(address.hasPrefix("+"))
+            }
+            .accessibilityLabel("Информация о чате")
             }.frame(width:side,alignment:.trailing)
-        }.padding(.horizontal,16).frame(height:52)
+        }.padding(.horizontal,16).frame(maxWidth:.infinity,minHeight:52)
     }
     let fetch: (Int?) async throws -> [Letter]
     @StateObject private var recording=ClipRecorder()
@@ -318,24 +326,16 @@ struct ThreadScreen: View {
             .padding(.horizontal,transparent ? 6:0).padding(.vertical,transparent ? 3:0)
             .background(transparent ? Color.black.opacity(0.3):.clear,in:Capsule()).fixedSize().offset(y:2)
     }
-    func bubble(_ item: Letter, index:Int) -> some View {
-        let above=index>0 && messages[index-1].sender==item.sender && item.sent-messages[index-1].sent<600
-        let below=index+1<messages.count && messages[index+1].sender==item.sender && messages[index+1].sent-item.sent<600
-        let mine = item.sender == user
-        let transparent=(DwelSticker.decode(item.body) != nil || (item.photo==1 && item.body=="Стикер") || AnimatedLine.supported(item.body)) && item.excerpt==nil
-        return VStack(alignment: .leading, spacing: 4) {
-            if !mine && !above && address.hasPrefix("#") { Text(item.giver ?? displayPhone(item.sender)).font(.caption.bold()).foregroundColor(.blue) }
-            if item.voice==1 {
-                VoicePlayer {try await voiceData(item.id)}
-            }
-            if item.photo == 1 {
-                ThreadPhoto(sticker:item.body=="Стикер",load: { try await photoData(item.id) })
-            }
-            if let quotedText=item.excerpt {
-                Button {focusMessage=item.quoted} label:{
-                    QuotedSnippet(title:senderName(item.author ?? address),bodyText:excerpt(quotedText),accent:mine && scheme == .light && bubble==0 ? Color(dgRGB:0x008c09):DGLayout.blue)
-                }.buttonStyle(.plain)
-            }
+    private func grouped(_ a:Letter,_ b:Letter)->Bool {
+        a.sender==b.sender && b.sent-a.sent<600 && a.delivery==nil && b.delivery==nil
+            && Calendar.current.isDate(Date(timeIntervalSince1970:Double(a.sent)),inSameDayAs:Date(timeIntervalSince1970:Double(b.sent)))
+    }
+    @ViewBuilder private func payload(_ item:Letter,transparent:Bool)->some View {
+        let mine=item.sender==user
+        if !transparent && DGChatText.canRender(item.body) && GiftRoute.parse(item.body)==nil &&
+            DwelSticker.decode(item.body)==nil && !AnimatedLine.supported(item.body) && !(item.photo==1 && item.body=="Стикер") {
+            DGChatText(source:item.body,seconds:item.sent,mine:mine,size:size,green:mine && scheme == .light && bubble==0)
+        } else {
             HStack(alignment:.bottom,spacing:5) {
                 if let route=GiftRoute.parse(item.body) {
                     GiftMessage(route:route,api:api)
@@ -357,6 +357,27 @@ struct ThreadScreen: View {
                 } else if !item.body.isEmpty && !(item.photo==1 && item.body=="Стикер") { RichMessage(source:item.body).font(.system(size:size)).fixedSize(horizontal:false,vertical:true) }
                 timeLabel(item,transparent:transparent)
             }
+        }
+    }
+    func bubble(_ item: Letter, index:Int) -> some View {
+        let above=index>0 && grouped(messages[index-1],item)
+        let below=index+1<messages.count && grouped(item,messages[index+1])
+        let mine = item.sender == user
+        let transparent=(DwelSticker.decode(item.body) != nil || (item.photo==1 && item.body=="Стикер") || AnimatedLine.supported(item.body)) && item.excerpt==nil
+        return VStack(alignment: .leading, spacing: 4) {
+            if !mine && !above && address.hasPrefix("#") { Text(item.giver ?? displayPhone(item.sender)).font(.caption.bold()).foregroundColor(.blue) }
+            if item.voice==1 {
+                VoicePlayer {try await voiceData(item.id)}
+            }
+            if item.photo == 1 {
+                ThreadPhoto(sticker:item.body=="Стикер",load: { try await photoData(item.id) })
+            }
+            if let quotedText=item.excerpt {
+                Button {focusMessage=item.quoted} label:{
+                    QuotedSnippet(title:senderName(item.author ?? address),bodyText:excerpt(quotedText),accent:mine && scheme == .light && bubble==0 ? Color(dgRGB:0x008c09):DGLayout.blue)
+                }.buttonStyle(.plain)
+            }
+            payload(item,transparent:transparent)
         }
         .padding(.horizontal,10).padding(.vertical,5.5)
         .background(transparent ? Color.clear : (mine ? ChatPreferences.tint(bubble) : Color(uiColor:.secondarySystemGroupedBackground)),
@@ -415,34 +436,34 @@ struct ThreadScreen: View {
                         bundledArt("DGIconAttachment").renderingMode(.template).resizable().scaledToFit().frame(width:31,height:31).foregroundStyle(Color.primary).frame(width:40,height:40).floatingCapsule()
                     }
                 }
-                Text(draft + " ")
-                    .font(.body).lineLimit(5).fixedSize(horizontal:false,vertical:true)
+                TextField("Сообщение",text:$draft,axis:.vertical)
+                    .font(.system(size:17)).lineLimit(1...5).focused($typing)
                     .frame(maxWidth:.infinity,minHeight:24,alignment:.leading)
-                    .hidden()
-                    .overlay {
-                        TextField("Сообщение", text: $draft, axis: .vertical)
-                            .font(.body).lineLimit(1...5).focused($typing)
-                            .onChange(of:typing){ value in if value {emojiShown=false} }
-                    }
+                    .onChange(of:typing){ value in if value {emojiShown=false} }
                     .padding(.leading,14).padding(.trailing,canGift || !draft.isEmpty ? 78:40).padding(.vertical,8)
                     .overlay(alignment:.trailing) {
                         HStack(spacing:0){
                             if canGift {
-                                Button {shop=true} label:{Image(systemName:"gift").font(.title3).frame(width:38,height:40)}.accessibilityLabel("Отправить подарок")
+                                Button {shop=true} label:{DGIcon("AccessoryIconGift",23).frame(width:38,height:40)}.accessibilityLabel("Отправить подарок")
                             } else if !draft.isEmpty {FormatDraft(draft:$draft)}
-                            Button {typing=false;withAnimation(reduce ? nil:.easeInOut(duration:0.2)){emojiShown.toggle()}} label:{
-                                bundledArt("DGAccessoryIconStickers").renderingMode(.template).resizable().scaledToFit().frame(width:22,height:22).frame(width:40,height:40)
-                            }.accessibilityLabel("Эмодзи")
+                            Button {
+                                let showing=emojiShown
+                                withAnimation(animated ? .easeInOut(duration:0.2):nil){emojiShown = !showing}
+                                typing=showing
+                            } label:{
+                                DGIcon(emojiShown ? "AccessoryIconKeyboard":"AccessoryIconStickers",22).frame(width:40,height:40)
+                            }.accessibilityLabel(emojiShown ? "Клавиатура":"Эмодзи и стикеры")
                         }.foregroundStyle(.secondary)
                     }
-                    .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
+                    .background(Color(uiColor:.systemBackground).opacity(0.92),in:RoundedRectangle(cornerRadius:20))
+                    .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(scheme == .dark ? 0.12:0.55),lineWidth:0.8).allowsHitTesting(false))
                 if pendingText==nil && editing==nil && attachment==nil && recording.clip==nil && draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                     Button {
                         if recording.capturing {recording.finish()} else {recording.start()}
                     } label:{
                         Group { if recording.capturing {Image(systemName:"stop.fill")} else {bundledArt("DGIconMicrophone").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30)} }.font(.title2)
                             .foregroundColor(recording.capturing ? .red : .primary).frame(width:40,height:40).floatingCapsule()
-                    }.disabled(recording.pending)
+                    }.disabled(recording.pending).accessibilityLabel(recording.capturing ? "Остановить запись":"Записать голосовое сообщение")
                 } else {
                     Button {submit()} label:{
                         Group {
@@ -462,8 +483,7 @@ struct ThreadScreen: View {
             }.disabled(sending)}
     }
     var body: some View {
-        VStack(spacing: 4) {
-            chatHeader
+        VStack(spacing:0) {
             GeometryReader { geometry in
             ScrollViewReader { reader in
                 ScrollView {
@@ -474,8 +494,15 @@ struct ThreadScreen: View {
                         }
                         pendingBubble
                         Color.clear.frame(height:1).id("end").onAppear{nearEnd=true}.onDisappear{nearEnd=false}
-                    }.padding(.horizontal,10).padding(.vertical,8).frame(minHeight:geometry.size.height,alignment:.bottom)
+                    }.padding(.horizontal,10).padding(.top,60).padding(.bottom,8).frame(minHeight:geometry.size.height,alignment:.bottom)
                 }
+                .mask {
+                    VStack(spacing:0){
+                        LinearGradient(stops:[.init(color:.black.opacity(0.05),location:0),.init(color:.black.opacity(0.12),location:0.74),.init(color:.black,location:1)],startPoint:.top,endPoint:.bottom).frame(height:58)
+                        Color.black
+                    }
+                }
+                .overlay(alignment:.top){chatHeader}
                 .onChange(of:pendingText) { text in
                     if text != nil {withAnimation(animated ? .easeOut(duration:0.2):nil){reader.scrollTo("end",anchor:.bottom)}}
                 }
@@ -538,14 +565,18 @@ struct ThreadScreen: View {
             } else if isBot && messages.isEmpty {
                 if !feedback.isEmpty {Text(feedback).font(.footnote).padding(10).background(.regularMaterial,in:Capsule())}
                 Button {publish("/start")} label:{
-                    Text("Запустить").font(.headline).frame(maxWidth:.infinity,minHeight:48).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
-                }.disabled(sending).padding(.horizontal,16).padding(.bottom,5)
+                    Text("Запустить")
+                }.buttonStyle(DGPrimary()).disabled(sending).padding(.horizontal,16).padding(.bottom,5)
             } else {
                 composer
             }
         }
         .background(ChatWallpaper(phase:wallpaperPhase).ignoresSafeArea())
         .toolbar(.hidden,for:.navigationBar)
+        .sheet(isPresented:$conversationInfo){
+            DGConversationInfo(address:address,name:peerName,subtitle:subtitle,verified:verified,warning:warning){publish("/start")}
+                .presentationDetents([.medium,.large])
+        }
         .task(id: selection) {
             attachment = nil
             guard let selected = selection else { return }

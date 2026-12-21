@@ -136,9 +136,8 @@ struct GiftCheckout:View {
                     Text("Купить за")
                     bundledArt(method==0 ? "DGGram":"DGOriginalBalanceStar").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20)
                     Text(method==0 ? Gram.label(price):price.formatted())
-                }.font(.headline).frame(maxWidth:.infinity,minHeight:52)
-                    .background(DGLayout.blue,in:Capsule()).foregroundColor(.white)
-            }.disabled(me==nil).buttonStyle(DGPressStyle())
+                }
+            }.disabled(me==nil).buttonStyle(DGPrimary())
                 .alert("Купить подарок?",isPresented:$confirming){
                     Button("Купить за "+displayPrice){confirm()}
                     Button("Отмена",role:.cancel){}
@@ -155,7 +154,7 @@ struct GiftCheckout:View {
                 if let result {
                     Text(gift.name+" #"+String(result.serial)).font(.title2.bold())
                     Text(recipient==me?.number ? "Подарок в «Избранном»":"Подарок отправлен в чат").foregroundStyle(.secondary)
-                    Button("Посмотреть"){purchased(GiftRoute(code:result.code));dismiss()}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    Button("Посмотреть"){purchased(GiftRoute(code:result.code));dismiss()}.buttonStyle(DGPrimary()).padding(.horizontal,16)
                 } else {
                     Text(gift.name).font(.title.bold())
                     Text(recipient==me?.number ? "Купить себе":"Получатель — "+displayPhone(recipient))

@@ -125,7 +125,7 @@ struct MiniBrowser:View {
                             dismiss()
                         } catch {issue=error.localizedDescription}
                     }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(DGPrimary())
                 Button("Отмена",role:.cancel){suggestion="";issue=""}
             }.padding(24).presentationDetents([.medium,.large]).disabled(busy).interactiveDismissDisabled(busy)
         }

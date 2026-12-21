@@ -83,14 +83,28 @@ struct VoicePlayer:View {
     @State private var running=false
     @State private var failed=false
     @State private var elapsed=0
+    @State private var duration=0
+    private func time(_ seconds:Int)->String {String(format:"%d:%02d",seconds/60,seconds%60)}
 
     var body:some View {
         Button {
             if running {player?.pause();running=false}
             else {failed=false;running=true}
         } label:{
-            Label(failed ? "Повторить" : running ? "Пауза · "+String(elapsed)+" с" : "Голосовое сообщение",systemImage:running ? "pause.circle.fill":"play.circle.fill")
-        }
+            HStack(spacing:8) {
+                Image(systemName:failed ? "arrow.clockwise.circle.fill":running ? "pause.circle.fill":"play.circle.fill")
+                    .font(.system(size:36)).foregroundColor(DGLayout.blue)
+                VStack(alignment:.leading,spacing:4){
+                    if duration>0 {
+                        ProgressView(value:Double(min(elapsed,duration)),total:Double(duration)).tint(DGLayout.blue)
+                        Text(time(elapsed)+" / "+time(duration)).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(failed ? "Повторить":running ? "Загрузка…":"Голосовое сообщение")
+                            .font(.system(size:14,weight:.medium)).lineLimit(1).minimumScaleFactor(0.78)
+                    }
+                }.frame(maxWidth:156,alignment:.leading)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(running ? "Пауза":"Воспроизвести голосовое сообщение")
         .task(id:running) {
             guard running else{return}
             do {
@@ -100,13 +114,16 @@ struct VoicePlayer:View {
                     player=try AVAudioPlayer(data:bytes)
                 }
                 guard let player else{return}
+                duration=max(1,Int(ceil(player.duration)))
                 if player.currentTime >= player.duration {player.currentTime=0}
                 guard player.play() else {throw CocoaError(.fileReadUnknown)}
                 while player.isPlaying {
                     elapsed=Int(player.currentTime)
                     try await Task.sleep(nanoseconds:200000000)
                 }
+                try Task.checkCancellation()
                 player.currentTime=0
+                elapsed=0
                 running=false
             } catch {
                 if !Task.isCancelled {failed=true;running=false}

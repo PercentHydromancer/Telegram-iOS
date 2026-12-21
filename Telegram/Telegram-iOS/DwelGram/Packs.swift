@@ -56,33 +56,50 @@ struct PackPanel:View {
     }
     private func add() async {
         guard let photo else{return}
-        defer {self.photo=nil}
+        defer {if self.photo==photo {self.photo=nil}}
         do {
             guard let raw=try await photo.loadTransferable(type:Data.self),let source=CGImageSourceCreateWithData(raw as CFData,nil),
                   let thumb=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary),
                   let bytes=UIImage(cgImage:thumb).jpegData(compressionQuality:0.91) else {throw CocoaError(.fileReadCorruptFile)}
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             try bytes.write(to:folder.appendingPathComponent(UUID().uuidString+".jpg"),options:[.atomic,.completeFileProtection])
-            reload();pack=1;error=""
+            if !Task.isCancelled {reload();pack=1;error=""}
         } catch {self.error=error.localizedDescription}
+    }
+    @AppStorage("dwelMotion") private var motion=true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    private let names=["Стикеры","Мои стикеры","Подарки","Коллекции","Недавние"]
+    @ViewBuilder private func icon(_ key:Int)->some View {
+        switch key {
+        case 0:DwelSticker(name:"sticker_lottie")
+        case 1:Image(systemName:"person.crop.square").font(.title2)
+        case 2:if let gift=StoreGift.all.first {GiftIcon(name:gift.name,animate:false,side:30)}
+        case 3:if let gift=StoreGift.collections.first {GiftIcon(name:gift.name,upgraded:true,side:30)}
+        default:Image(systemName:"clock").font(.title3)
+        }
+    }
+    private var packMenu:some View {
+        HStack(spacing:1) {
+            ForEach(recent.isEmpty ? [0,1,2,3]:[4,0,1,2,3],id:\.self){key in
+                Button {pack=key} label:{
+                    icon(key).frame(width:30,height:30)
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .background(pack==key ? Color.secondary.opacity(0.16):.clear,in:RoundedRectangle(cornerRadius:13))
+                        .contentShape(Rectangle())
+                }.buttonStyle(DGPressStyle()).accessibilityLabel(names[key])
+                    .accessibilityAddTraits(pack==key ? .isSelected:[])
+            }
+            PhotosPicker(selection:$photo,matching:.images) {DGIcon("NavAdd").frame(width:44,height:44)}.accessibilityLabel("Создать стикер")
+        }.animation(reduce || !motion ? nil:.easeOut(duration:0.19),value:pack)
     }
     var body:some View {
         VStack(spacing:4) {
-            HStack {
-                if !recent.isEmpty {
-                    Button {pack=4} label:{
-                        Image(systemName:"clock").font(.title3).frame(width:34,height:34)
-                            .background(pack==4 ? DGLayout.blue.opacity(0.13):.clear,in:Circle())
-                    }.accessibilityLabel("Недавние стикеры")
-                }
-                ScrollView(.horizontal,showsIndicators:false){
-                    DGChoice(titles:["Стикеры","Мои","Подарки","Коллекции"],index:$pack,filled:false)
-                }
-                PhotosPicker(selection:$photo,matching:.images) {Image(systemName:"plus.circle").font(.title2).frame(width:44,height:44)}.accessibilityLabel("Создать стикер")
-            }
+            packMenu
             if pack==4 && recent.isEmpty {Text("Нет недавних стикеров").font(.subheadline).foregroundStyle(.secondary)}
             if !error.isEmpty {Text(error).font(.caption).foregroundColor(.red)}
             ScrollView {
+                Text(names[pack]).font(.system(size:13,weight:.semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal,6).frame(maxWidth:.infinity,alignment:.leading)
                 if pack==1 && ids.isEmpty {Text("Нажмите +, чтобы создать стикер из фотографии. Набор хранится на этом устройстве.").font(.subheadline).padding()}
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:5),count:4),spacing:6) {
                     if pack==1 {

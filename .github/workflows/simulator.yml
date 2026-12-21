@@ -25,6 +25,7 @@ jobs:
             submodules/lottie-ios
             submodules/Display
             submodules/RMIntro
+            submodules/TelegramUI/Components/TabBarLayout
             submodules/TelegramUI/Components/PeerInfo/ProfileModel
             submodules/PremiumUI/Resources
             submodules/TelegramUI/Resources
@@ -48,7 +49,7 @@ jobs:
               xcrun simctl io "$id" screenshot "$mode.png"
               sips -Z 1050 "$mode.png" --out "$RUNNER_TEMP/$mode.png"
               if [ "$(stat -f %z "$RUNNER_TEMP/$mode.png")" -gt 30000 ]; then
-                base64 -i "$RUNNER_TEMP/$mode.png" -b 4000 | sed "s/^/SCREEN-$mode-/"
+                echo "Captured $mode"
                 return 0
               fi
             done
@@ -61,7 +62,7 @@ jobs:
             capture_screen "$mode"
           done
           xcrun simctl ui "$id" appearance light
-          for mode in edit number thread reply emoji transfer code warning gram base checkout upgrade stars shop phone bot father stickers variants market gift contacts calls dialogs settings birthday profile status options mini confirm; do
+          for mode in compose edit number thread reply emoji transfer code warning gram base checkout upgrade stars shop phone bot father stickers variants market gift contacts calls dialogs settings birthday profile status options mini confirm; do
             args=("-DwelSample$mode")
             case "$mode" in
               code) args=(-DwelCodePreview);;
@@ -76,10 +77,25 @@ jobs:
             if [ "$mode" = variants ]; then sleep 7; fi
             capture_screen "$mode"
           done
+          xcrun simctl terminate "$id" org.dwelgram.mobile
+          xcrun simctl launch "$id" org.dwelgram.mobile -DwelSamplemotion -AppleLocale ru_RU -AppleLanguages '(ru)'
+          container=$(xcrun simctl get_app_container "$id" org.dwelgram.mobile data)
+          sleep 4
+          xcrun simctl io "$id" recordVideo --codec=h264 --force tabs.mp4 >"$RUNNER_TEMP/capture.log" 2>&1 &
+          rec=$!
+          sleep 2
+          touch "$container/Documents/start-tabs"
+          sleep 7
+          kill -INT "$rec"
+          wait "$rec" || true
+          test -s tabs.mp4
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: DwelGram-screens
           path: |
+            tabs.mp4
+            compose.png
             light.png
             dark.png
             code.png

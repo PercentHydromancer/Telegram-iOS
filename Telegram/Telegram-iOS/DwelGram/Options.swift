@@ -15,14 +15,17 @@ struct Sessions:View {
     var body:some View {
         List {
             ForEach(sessions.indices,id:\.self){i in
-                VStack(alignment:.leading) {
-                    Text(sessions[i].current ? "Это устройство":"Другой сеанс").bold()
-                    Text("Вход действует до "+Date(timeIntervalSince1970:Double(sessions[i].expires)).formatted()).font(.footnote).foregroundStyle(.secondary)
-                }
+                HStack(spacing:14) {
+                    MenuGlyph(name:"Devices")
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(sessions[i].current ? "Это устройство":"Другой сеанс").font(.headline)
+                        Text("Вход действует до "+Date(timeIntervalSince1970:Double(sessions[i].expires)).formatted()).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.frame(minHeight:49)
             }
             if sessions.count>1 {Button("Завершить другие сеансы",role:.destructive){confirm=true}}
             if !issue.isEmpty {Text(issue)}
-        }.task{await reload()}.refreshable{await reload()}.navigationTitle("Устройства")
+        }.task{await reload()}.refreshable{await reload()}.dgGrouped().navigationTitle("Устройства")
         .confirmationDialog("Завершить другие сеансы?",isPresented:$confirm,titleVisibility:.visible) {
             Button("Завершить",role:.destructive){
                 Task { @MainActor in
@@ -42,22 +45,25 @@ struct AppOptions:View {
     @AppStorage("dwelRefresh") var auto=true
     @AppStorage("dwelSound") var sound=false
     @AppStorage("dwelFolders") var folders=false
+    private func option(_ title:String,_ icon:String,_ value:Binding<Bool>)->some View {
+        Toggle(isOn:value) {MenuTitle(title,icon)}.tint(.green)
+    }
     var body:some View {
         Form {
             switch title {
             case "Уведомления и звуки":
-                Toggle("Звук новых сообщений в приложении",isOn:$sound).onChange(of:sound){if $0 {AudioServicesPlaySystemSound(1007)}}
-                Toggle("Текст сообщений в списке чатов",isOn:$preview)
+                option("Звук в приложении","Notifications",$sound).onChange(of:sound){if $0 {AudioServicesPlaySystemSound(1007)}}
+                option("Текст сообщений","Messages",$preview)
             case "Данные и память":
-                Toggle("Загружать фото автоматически",isOn:$photos)
-                Toggle("Обновлять чаты каждые 10 секунд",isOn:$auto)
+                option("Автозагрузка фото","Data",$photos)
+                option("Обновлять каждые 10 секунд","Messages",$auto)
             case "Папки с чатами":
-                Toggle("Разделять личные чаты, группы и каналы",isOn:$folders)
+                option("Папки по типу чатов","Folder",$folders)
             default:
-                Toggle("Воспроизводить анимации",isOn:$motion)
-                Toggle("Автообновление чатов",isOn:$auto)
+                option("Анимации","Sticker",$motion)
+                option("Автообновление чатов","Messages",$auto)
             }
-        }.navigationTitle(title)
+        }.dgGrouped().navigationTitle(title)
     }
 }
 
@@ -78,9 +84,11 @@ struct PrivacyOptions:View {
     }
     var body:some View {
         Form {
-            row("День рождения","birthdayVisibility")
-            row("О себе","bioVisibility")
-            row("Время захода","onlineVisibility")
+            Section("Кто видит информацию") {
+                row("День рождения","birthdayVisibility")
+                row("О себе","bioVisibility")
+                row("Время захода","onlineVisibility")
+            }
             Button("Сохранить") {
                 busy=true
                 Task { @MainActor in
@@ -102,9 +110,9 @@ struct PrivacyOptions:View {
                         dismiss()
                     } catch {issue=error.localizedDescription}
                 }
-            }
-            if !issue.isEmpty {Text(issue)}
-        }.disabled(busy || person==nil).navigationTitle("Конфиденциальность")
+            }.buttonStyle(DGPrimary()).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            if !issue.isEmpty {Text(issue).foregroundColor(.red)}
+        }.disabled(busy || person==nil).dgGrouped().navigationTitle("Конфиденциальность")
         .onAppear {
             choices=["birthdayVisibility":person?.birthdayVisibility ?? "nobody","bioVisibility":person?.bioVisibility ?? "all","onlineVisibility":person?.onlineVisibility ?? "nobody"]
         }

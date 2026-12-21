@@ -112,18 +112,18 @@ struct TransferCard:View {
             GridRow {Text("Модель").gridColumnAlignment(.trailing);Text(gift.model).bold().gridColumnAlignment(.leading)}
             GridRow {Text("Фон");Text(gift.variant).bold()}
             GridRow {Text("Узор");Text(gift.pattern).bold()}
-        }.font(.system(size:13)).lineSpacing(5).lineLimit(1).minimumScaleFactor(0.7).frame(height:66).padding(.horizontal,6)
+        }.font(.system(size:13)).lineSpacing(5).lineLimit(1).minimumScaleFactor(0.7).frame(height:62).padding(.horizontal,6)
     }
     private func card(_ gift:Sale)->some View {
         let unique=gift.variant != "Обычный"
         let sender=letter.giver.flatMap{$0.isEmpty ? nil:$0} ?? displayPhone(letter.sender)
         return VStack(spacing:4) {
-            EditionArt(sale:gift,side:136)
+            EditionArt(sale:gift,side:125)
             Text(mine ? "Вы отправили подарок":sender+" дарит подарок").font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.65)
             Text(gift.name+" #"+gift.displayID).font(.system(size:13,weight:.medium)).foregroundColor(Color(dgRGB:gift.palette[3]))
             if unique {fields(gift)}
             Text("Посмотреть").font(.system(size:15,weight:.semibold)).padding(.horizontal,19).frame(height:34).background(.black.opacity(0.14),in:Capsule()).padding(.top,5)
-        }.padding(.horizontal,8).padding(.top,8).padding(.bottom,17).frame(width:216)
+        }.padding(.horizontal,8).padding(.top,5).padding(.bottom,14).frame(width:216)
         .foregroundStyle(.white).background(GiftSurface(sale:gift)).clipShape(RoundedRectangle(cornerRadius:20))
         .overlay(alignment:.topTrailing){
             if mine && unique {
@@ -142,7 +142,7 @@ struct TransferCard:View {
                 else if failed {Text("Открыть подарок").padding().background(.regularMaterial,in:Capsule())}
                 else {
                     let isTransfer=letter.delivery=="transfer"
-                    RoundedRectangle(cornerRadius:24).fill(.ultraThinMaterial).frame(width:224,height:isTransfer ? 340:266)
+                    RoundedRectangle(cornerRadius:24).fill(.ultraThinMaterial).frame(width:224,height:isTransfer ? 311:245)
                         .overlay{ProgressView()}
                 }
             }.buttonStyle(DGPressStyle())
@@ -156,6 +156,9 @@ struct TransferCard:View {
                 }
             } catch {failed=true}
         }.sheet(isPresented:$open){GiftDetail(route:route,api:api)}
-        .contextMenu {Button("Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString}}
+        .contextMenu {
+            ShareLink(item:route.url){Label("Поделиться",systemImage:"square.and.arrow.up")}
+            Button("Скопировать ссылку"){UIPasteboard.general.string=route.url.absoluteString}
+        }
     }
 }

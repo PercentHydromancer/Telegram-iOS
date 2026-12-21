@@ -11,6 +11,9 @@ struct StarWallet:View {
     @State private var mode=0
     @State private var issue=""
     @State private var stats=false
+    @State private var topUp=false
+    @AppStorage("dwelMotion") private var motion=true
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var recipient=""
     @State private var amount=""
     @State private var giving=false
@@ -31,7 +34,7 @@ struct StarWallet:View {
             }.foregroundColor(.white).font(.system(size:17,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             .frame(maxWidth:.infinity,minHeight:52).background(DGLayout.blue,in:Capsule())
             .shadow(color:Color.black.opacity(0.11),radius:12,y:4)
-        }.buttonStyle(.plain)
+        }.buttonStyle(DGPressStyle())
     }
     private var totals:some View {
         DGCard {
@@ -41,7 +44,7 @@ struct StarWallet:View {
             }.padding(.top,16)
             Text("Ваш баланс").foregroundStyle(.secondary).padding(.top,4).padding(.bottom,17)
             HStack(spacing:10){
-                action("Пополнить","plus.circle.fill"){issue="Получайте звёзды от друзей или продавайте подарки на маркете. Покупки за деньги отключены."}
+                action("Пополнить","plus.circle.fill"){topUp=true}
                 action("Статистика","chart.bar.fill"){stats.toggle()}
             }.padding(.horizontal,16)
             Button {giving=true} label:{
@@ -108,7 +111,21 @@ struct StarWallet:View {
                     if item.id != rows.last?.id {Divider().padding(.leading,60)}
                 }
             }
-        }.task{await load()}.refreshable{await load()}.animation(.easeInOut(duration:0.22),value:stats)
+        }.task{await load()}.refreshable{await load()}.animation(reduce || !motion ? nil:.easeInOut(duration:0.22),value:stats)
+        .sheet(isPresented:$topUp){
+            NavigationStack {
+                VStack(spacing:20) {
+                    DGSheetHeader(title:"Пополнить баланс")
+                    StarScene(avatarOnly:false).frame(height:170).allowsHitTesting(false)
+                    Text("Звёзды DwelGram").font(.system(size:28,weight:.bold))
+                    Text("Получайте звёзды от друзей или продавайте коллекционные подарки на маркете. Оплата реальными деньгами отключена.")
+                        .multilineTextAlignment(.center).padding(.horizontal,24)
+                    NavigationLink {Market(api:api)} label:{Text("Открыть маркет")}
+                        .buttonStyle(DGPrimary()).padding(.horizontal,24)
+                    Spacer(minLength:0)
+                }.padding(.top,12).background(DGLayout.gray).toolbar(.hidden,for:.navigationBar)
+            }.presentationDetents([.height(514),.large])
+        }
         .disabled(working)
         .alert("Подарить звёзды",isPresented:$giving){
             TextField("Номер DwelGram",text:$recipient)

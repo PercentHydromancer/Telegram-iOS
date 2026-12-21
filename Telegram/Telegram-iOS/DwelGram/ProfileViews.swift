@@ -53,7 +53,7 @@ struct ZoomPortrait:View {
                     } else {Portrait(name:person.display,side:280,identity:person.number)}
                     VStack {
                         HStack {
-                            Button {showing=false} label:{Image(systemName:"xmark").frame(width:48,height:48)}
+                            Button {showing=false} label:{DGIcon("NavClose",30).frame(width:48,height:48)}
                             Spacer()
                             if let photo=portraitImage(person.avatar) {
                                 Button {download(photo)} label:{Image(systemName:"arrow.down.to.line").frame(width:44,height:44)}.accessibilityLabel("Скачать фотографию")
@@ -93,7 +93,7 @@ struct ProfileDetails:View {
     @State private var qr=false
     private func field(_ label:String,_ value:String)->some View {
         VStack(alignment:.leading,spacing:3) {
-            Text(label).font(.system(size:14)).foregroundColor(Color(uiColor:.secondaryLabel))
+            Text(label).font(.system(size:15)).foregroundColor(Color(uiColor:.secondaryLabel))
             Text(value).font(.body).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
         }.padding(.vertical,10).frame(maxWidth:.infinity,minHeight:64,alignment:.leading).contentShape(Rectangle())
     }
@@ -126,7 +126,7 @@ struct ProfileDetails:View {
                 .position(x:mid,y:layout.avatarFrame.midY-16)
             HStack(spacing:4) {
                 Text(person.display.isEmpty ? displayPhone(person.number):person.display)
-                    .font(.system(size:27,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    .font(.system(size:DGLayout.largeName,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 if let flag=person.warning {WarningMark(flag:flag)} else if person.verified==true {BadgeMark()}
                 StatusMark(emoji:person.emoji)
             }.frame(maxWidth:layout.nameMaxWidth).position(x:mid,y:layout.nameCenterY-16)
@@ -214,7 +214,7 @@ struct ProfileDetails:View {
                 if let bio=person.bio,!bio.isEmpty {
                     Divider()
                     VStack(alignment:.leading,spacing:3){
-                        Text("о себе").font(.system(size:14)).foregroundStyle(.secondary)
+                        Text("о себе").font(.system(size:15)).foregroundStyle(.secondary)
                         Text(bioText(bio)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,12)
                 }
@@ -271,7 +271,7 @@ struct StatusPicker:View {
             }.padding()
             Button("Убрать статус",role:.destructive){set("")}
             Text(issue).foregroundColor(.red)
-        }.disabled(busy).navigationTitle("DwelGram Premium").navigationBarTitleDisplayMode(.inline)
+        }.tint(DGLayout.blue).disabled(busy).navigationTitle("DwelGram Premium").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -380,7 +380,7 @@ struct IdentityDetails:View {
                         Label(copied==value ? "Скопировано":"Скопировать",systemImage:copied==value ? "checkmark":"doc.on.doc")
                             .font(.headline).frame(maxWidth:.infinity,minHeight:50).foregroundStyle(.white).background(DGLayout.blue,in:Capsule())
                     }.buttonStyle(DGPressStyle())
-                    ShareLink(item:value){Image(systemName:"square.and.arrow.up").frame(width:50,height:50).floatingCapsule()}
+                    ShareLink(item:value){DGIcon("NavShare",26).frame(width:50,height:50).floatingCapsule()}
                 }
             }.multilineTextAlignment(.center).padding(20)
         }.background(DGLayout.gray)

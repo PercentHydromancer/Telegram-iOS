@@ -156,14 +156,15 @@ struct GiftDetail:View {
     }
     private func cell(_ key:String,_ value:String,_ rate:Int?=nil)->some View {
         HStack(spacing:0) {
-            Text(key).lineLimit(1).minimumScaleFactor(0.82).frame(width:84,alignment:.leading).padding(10).background(Color(uiColor:.secondarySystemBackground))
+            Text(key).lineLimit(1).minimumScaleFactor(0.82).frame(width:89,alignment:.leading).padding(.horizontal,12)
+                .frame(minHeight:39).frame(maxHeight:.infinity).background(Color(uiColor:.secondarySystemBackground))
             Divider()
             Text(value).lineLimit(2).minimumScaleFactor(0.8).padding(.leading,12).padding(.trailing,5)
             if let rate {
                 Text(String(format:"%.1f%%",Double(rate)/10)).font(.system(size:11)).foregroundColor(DGLayout.blue).padding(.horizontal,6).padding(.vertical,2).background(DGLayout.blue.opacity(0.11),in:Capsule())
             }
             Spacer()
-        }.font(.subheadline).fixedSize(horizontal:false,vertical:true)
+        }.font(.system(size:15)).fixedSize(horizontal:false,vertical:true)
     }
     private func attributes(_ gift:Sale)->some View {
             VStack(spacing:0) {
@@ -204,8 +205,8 @@ struct GiftDetail:View {
                                 bundledArt("DGOriginalBalanceStar").renderingMode(.template).resizable().frame(width:13,height:13)
                                 Text(gift.price.formatted())
                             }.font(.caption.weight(.medium)).opacity(0.84)
-                        }.frame(maxWidth:.infinity,minHeight:52).foregroundColor(.white).background(DGLayout.blue,in:Capsule())
-                    }.buttonStyle(DGPressStyle()).padding(.horizontal,30)
+                        }
+                    }.buttonStyle(DGPrimary()).padding(.horizontal,30)
                         .confirmationDialog("Способ оплаты",isPresented:$currency,titleVisibility:.visible) {
                             Button(Gram.label(cents)+" GRAM"){useGram=true;buying=true}
                             Button(gift.price.formatted()+" ⭐"){useGram=false;buying=true}
@@ -214,11 +215,9 @@ struct GiftDetail:View {
                 } else {
                     Button {useGram=false;buying=true} label:{
                         Text(gift.mine ? "Снять с продажи":"Купить за "+gift.price.formatted()+" ⭐")
-                            .font(.headline).frame(maxWidth:.infinity,minHeight:52)
-                            .foregroundStyle(.white).background(DGLayout.blue,in:Capsule())
-                    }.buttonStyle(DGPressStyle()).padding(.horizontal,30)
+                    }.buttonStyle(DGPrimary()).padding(.horizontal,30)
                 }
-                if !gift.mine {Button("Предложить свою цену"){bidding=true}.frame(minHeight:32)}
+                if !gift.mine {Button("Предложить свою цену"){bidding=true}.frame(minHeight:44)}
             } else if gift.mine && gift.variant != "Обычный" {
                 SellEdition(serial:gift.serial,api:api,onListed:{await load()})
             } else if gift.mine {
@@ -226,8 +225,8 @@ struct GiftDetail:View {
                     HStack(spacing:8) {
                         DwelMotion(name:"GiftUpgrade").frame(width:26,height:26)
                         Text("Улучшить бесплатно").font(.headline)
-                    }.frame(maxWidth:.infinity,minHeight:52).background(DGLayout.blue,in:Capsule()).foregroundColor(.white)
-                }.buttonStyle(.plain).padding(.horizontal)
+                    }
+                }.buttonStyle(DGPrimary()).padding(.horizontal,30)
                     .alert("Улучшить подарок #"+gift.displayID+"?",isPresented:$upgrading){
                         Button("Улучшить"){act("gifts/upgrade",["serial":String(gift.serial),"gift":gift.name],"Подарок улучшен")}
                         Button("Отмена",role:.cancel){}
@@ -313,7 +312,7 @@ struct GiftDetail:View {
             else {ProgressView().padding(.top,90)}
         }.overlay(alignment:.topLeading){
             HStack{
-                Button {dismiss()} label:{Image(systemName:"xmark").font(.title3).frame(width:44,height:44).background(.white.opacity(0.16),in:Circle()).overlay(Circle().stroke(.white.opacity(0.34)))}
+                Button {dismiss()} label:{DGIcon("NavClose").frame(width:44,height:44).background(.white.opacity(0.16),in:Circle()).overlay(Circle().stroke(.white.opacity(0.34)))}
                     .foregroundColor(sale==nil ? .primary:.white)
                 Spacer()
                 if sale != nil {shareBar}
@@ -324,7 +323,7 @@ struct GiftDetail:View {
                 actions(sale).padding(.vertical,5).frame(maxWidth:.infinity).background(.regularMaterial)
             }
         }
-        .disabled(busy).interactiveDismissDisabled(busy).task{await load()}.refreshable{if !busy{await load()}}
+        .tint(DGLayout.blue).disabled(busy).interactiveDismissDisabled(busy).task{await load()}.refreshable{if !busy{await load()}}
         .alert(notice,isPresented:Binding(get:{!notice.isEmpty},set:{if !$0 {if sale==nil {dismiss()};notice=""}})){Button("ОК",role:.cancel){}}
         .presentationDetents([.height(sale?.variant=="Обычный" ? 525:622),.large]).dgSheet()
         .sheet(isPresented:$catalog){if let gift=sale?.item {NavigationStack{
@@ -350,7 +349,7 @@ struct GiftMessage:View {
                 } else {Text(failed ? "Подарок недоступен":"🎁 Подарок DwelGram")}
                 Text("Открыть").font(.subheadline.bold()).padding(.horizontal,22).padding(.vertical,7).background(.blue,in:Capsule()).foregroundStyle(.white)
             }.frame(width:176).padding(.vertical,8)
-        }.buttonStyle(.plain)
+        }.buttonStyle(DGPressStyle())
         .task(id:route.code) {
             do {
                 let info=try await api("gifts/info",["ref":route.code])

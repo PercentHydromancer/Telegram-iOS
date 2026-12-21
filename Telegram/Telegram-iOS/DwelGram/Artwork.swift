@@ -115,7 +115,7 @@ func peerGradient(_ value:String)->LinearGradient {
 struct BadgeMark:View {
     var body:some View {
         ZStack {
-            bundledArt("DGPeerVerifiedIconBackground").renderingMode(.template).resizable().scaledToFit().foregroundColor(Color(dgRGB:0x0a84ff))
+            bundledArt("DGPeerVerifiedIconBackground").renderingMode(.template).resizable().scaledToFit().foregroundColor(DGLayout.blue)
             bundledArt("DGPeerVerifiedIconForeground").renderingMode(.template).resizable().scaledToFit().foregroundColor(.white)
         }.frame(width:17,height:17).accessibilityLabel("Подтверждённый канал")
     }
@@ -129,11 +129,25 @@ struct GlassControl:View {
     var accent=false
     let label:String
     let action:()->Void
+    private var navigationIcon:String? {
+        switch system {
+        case "plus":return "NavAdd"
+        case "checkmark":return "NavDone"
+        case "chevron.left":return "NavBack"
+        case "xmark":return "NavClose"
+        case "line.3.horizontal.decrease":return "NavSort"
+        case "info.circle":return "NavInfo"
+        case "square.and.arrow.up":return "NavShare"
+        default:return nil
+        }
+    }
     var body:some View {
         Button(action:action) {
             Group {
-                if let icon {
-                    bundledArt("DG"+icon).renderingMode(.template).resizable().scaledToFit().frame(width:24,height:24)
+                if let nav=navigationIcon {
+                    DGIcon(nav,30)
+                } else if let icon {
+                    DGIcon(icon,icon=="QrButtonIcon" ? 22:26)
                 } else if let system {
                     Image(systemName:system).font(.system(size:20))
                 } else {
@@ -143,8 +157,7 @@ struct GlassControl:View {
             .frame(minWidth:44,minHeight:44)
             .foregroundColor(accent ? .white : .primary)
             .background {if !accent {Color.clear.floatingCapsule()}}
-            .background(accent ? Color(dgRGB:0x008cff) : .clear,in:Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.7),lineWidth:0.7))
+            .background(accent ? DGLayout.blue : .clear,in:Capsule())
             .contentShape(Capsule())
         }.buttonStyle(DGPressStyle()).accessibilityLabel(label)
     }

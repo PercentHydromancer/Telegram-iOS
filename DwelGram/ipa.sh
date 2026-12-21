@@ -16,6 +16,10 @@ sed -e '/^import TelegramCore/d' -e '/^public let avatarPlaceholderGrayscaleColo
 } > "$out/Bubble.swift"
 xcrun clang -isysroot "$sdk" -target "$target" -DDWELGRAM=1 -c "$src/main.m" -o "$out/main.o"
 intro=submodules/RMIntro
+# Compile the same pure layout calculations for the standalone simulator.
+sed -e '/^import Display$/d' -e 's/scale: CGFloat = UIScreenScale/scale: CGFloat = UIScreen.main.scale/' submodules/TelegramUI/Components/TabBarLayout/Sources/TabBarItemsLayout.swift > "$out/TabFrames.swift"
+echo 'private func floorToScreenPixels(_ x: CGFloat) -> CGFloat { let s = UIScreen.main.scale; return floor(x * s) / s }' >> "$out/TabFrames.swift"
+sed -n '/^public enum ProfileCurve {/,/^}/p; /^public enum ProfileCollapseMetrics {/,/^}/p' submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileCollapse.swift >> "$out/TabFrames.swift"
 cp "$src"/Resources/intro/*.png "$app/"
 cp DwelGram/Assets/*.png "$app/"
 cp DwelGram/Assets/*.apng "$app/"
@@ -39,7 +43,7 @@ files=()
 while IFS= read -r file; do files+=("$file"); done < "$out/sources"
 ls -d /Applications/Xcode*.app
 xcrun swiftc -sdk "$sdk" -target "$target" -swift-version 5 -whole-module-optimization -emit-module -emit-module-path "$out/Lottie.swiftmodule" -emit-library -static -module-name Lottie "${files[@]}" -o "$out/libLottie.a"
-xcrun swiftc -I "$out" -L "$out" -lLottie -sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -D DWEL_IPA -module-name DwelGram "$src/Application.swift" "$src"/DwelGram/*.swift submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/{ProfileHeaderLayout,ProfileMusicIsland,ProfilePull}.swift "$out/Palette.swift" "$out/Bubble.swift" "$out/main.o" "$out"/native/*.o -import-objc-header "$intro/PublicHeaders/RMIntro/RMIntroViewController.h" -framework GLKit -framework OpenGLES -framework UIKit -o "$app/DwelGram"
+xcrun swiftc -I "$out" -L "$out" -lLottie -sdk "$sdk" -target "$target" -swift-version 5 -parse-as-library -D DWEL_IPA -module-name DwelGram "$src/Application.swift" "$src"/DwelGram/*.swift submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/{ProfileHeaderLayout,ProfileMusicIsland,ProfilePull}.swift "$out/TabFrames.swift" "$out/Palette.swift" "$out/Bubble.swift" "$out/main.o" "$out"/native/*.o -import-objc-header "$intro/PublicHeaders/RMIntro/RMIntroViewController.h" -framework GLKit -framework OpenGLES -framework UIKit -o "$app/DwelGram"
 python3 - "$app" <<'PY'
 import os,plistlib,sys
 with open(sys.argv[1]+'/Info.plist','wb') as f:

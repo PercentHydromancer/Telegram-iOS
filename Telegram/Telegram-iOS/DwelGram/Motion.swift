@@ -34,7 +34,7 @@ struct DwelMotion: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         view.contentMode = .scaleAspectFit
-        view.loopMode = .loop
+        view.loopMode = name.hasPrefix("Tab") ? .playOnce:.loop
         // The original action glyphs use white fills on a colored surface.
         if ["PremiumStar","anim_flame_1","GiftUnpack","GiftUpgraded"].contains(name) {
             view.backgroundColor = name=="anim_flame_1" ? .systemOrange : .systemIndigo
@@ -51,6 +51,7 @@ struct DwelMotion: UIViewRepresentable {
     }
     func updateUIView(_ uiView: AnimationView, context: Context) {
         let state=context.coordinator
+        let shouldResume = !state.play || name != state.name
         state.play=motion && !reduce
         if state.name != name {
             state.request?.cancel()
@@ -80,7 +81,7 @@ struct DwelMotion: UIViewRepresentable {
         }
         guard uiView.animation != nil else{return}
         if state.play {
-            if !uiView.isAnimationPlaying {uiView.play()}
+            if !uiView.isAnimationPlaying && (shouldResume || !name.hasPrefix("Tab")) {uiView.play()}
         } else {
             uiView.pause()
             uiView.currentProgress=0.5

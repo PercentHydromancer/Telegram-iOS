@@ -29,9 +29,10 @@ struct MiniSettings:View {
                         dismiss()
                     } catch {issue=error.localizedDescription}
                 }
-            }.disabled(greeting.count>1000 || link.count>1024)
+            }.buttonStyle(DGPrimary()).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                .disabled(greeting.count>1000 || link.count>1024 || (!link.isEmpty && RichMessage.safe(link)==nil))
             if !issue.isEmpty {Text(issue).foregroundColor(.red)}
-        }.disabled(busy).navigationTitle(bot.username)
+        }.disabled(busy).dgGrouped().navigationTitle(bot.username)
         .onAppear {greeting=bot.welcome ?? "";link=bot.url ?? ""}
     }
 }

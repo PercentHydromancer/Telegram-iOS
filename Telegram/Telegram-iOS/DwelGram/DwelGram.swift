@@ -30,8 +30,8 @@ final class DwelGramDelegate: UIResponder, UIApplicationDelegate {
         if ProcessInfo.processInfo.arguments.contains("-DwelThreadPreview") {
             window.rootViewController = UIHostingController(rootView: NavigationStack {
                 ThreadScreen(user:"Я",address:"+700000001",displayName:"Аня",avatar:GiftPreview.avatar("gift5168103777563050263",pink:true),lastSeen:Int(Date().timeIntervalSince1970)-2220,otherUnread:4,fetch:{ _ in
-                    ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "В шесть у главного входа 🌿", "До встречи!", "Уже на месте", "Иду к мосту", "Я у фонтана", "Вижу тебя!"].enumerated().map { index, text in
-                        Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:index % 2 == 0 ? "Аня" : "Я",recipient:index % 2 == 0 ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
+                    ["Привет! Как насчёт прогулки?", "Давай! Встретимся у парка?", "Давай у главного входа в шесть. Оттуда как раз видно фонтан 🌿", "До встречи!", "Уже на месте", "Я у фонтана", "Слева от моста", "Вижу тебя!"].enumerated().map { index, text in
+                        Letter(id:index,sent:1700000000 + index*65,photo:nil,sender:[0,2,4,5,6].contains(index) ? "Аня" : "Я",recipient:[0,2,4,5,6].contains(index) ? "Я" : "Аня",body:text,quoted:index==1 ? 0:nil,excerpt:index==1 ? "Привет! Как насчёт прогулки?":nil,author:index==1 ? "Аня":nil)
                     }
                 },photoData:{ _ in Data() },voiceData:{ _ in Data() },post:{ _,_ in },showProfile:{})
             })
@@ -255,7 +255,7 @@ struct ProfileCard: View {
                             perform("spaces", ["name":name,"reply":reply])
                         }.disabled(working || name.isEmpty || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                        }.navigationTitle("Разработчик")
+                        }.dgGrouped().navigationTitle("Разработчик")
                         .safeAreaInset(edge:.bottom){if !status.isEmpty {Text(status).padding().background(.regularMaterial)}}
                     } label:{ DGCard {DGLine("Разработчик","Settings",divider:false)} }.buttonStyle(.plain).padding(.top,20)
                 }
@@ -298,7 +298,6 @@ struct Letter: Identifiable, Decodable, Equatable {
 struct Messenger: View {
     @AppStorage("dwelTheme") private var theme = 0
     @AppStorage("dwelRefresh") private var automatic = true
-    @AppStorage("dwelSize") private var fontSize = 17.0
     @State private var profile: DwelProfile?
     @State private var peers:[String:DwelProfile]=[:]
     @AppStorage("dwelBook") private var localBook=Data()
@@ -306,12 +305,13 @@ struct Messenger: View {
         (try? JSONDecoder().decode([String:[String:String]].self,from:localBook))?[number] ?? [:]
     }
     private func loadPeer(_ address:String,force:Bool=false) async {
+        let session=token
         guard address.hasPrefix("+"),(force || peers[address]==nil),!token.isEmpty else{return}
         #if targetEnvironment(simulator)
         if token=="simulator-preview" {return}
         #endif
         guard let data=try? await request("profile",target:address),
-              let peer=try? JSONDecoder().decode(DwelProfile.self,from:data),!Task.isCancelled else{return}
+              let peer=try? JSONDecoder().decode(DwelProfile.self,from:data),session==token,!Task.isCancelled else{return}
         peers[address]=peer
     }
     @State private var me: DwelProfile?
@@ -383,11 +383,12 @@ struct Messenger: View {
                 let hint=status==401 ? "Неверный код DwelGram. Попробуйте ещё раз.":"Код больше не действует. Запросите новый."
                 throw NSError(domain:"DwelGram",code:status,userInfo:[NSLocalizedDescriptionKey:hint])
             }
+            if status==404 && path=="resolve" {throw NSError(domain:"DwelGram",code:404,userInfo:[NSLocalizedDescriptionKey:"Имя пользователя не найдено."])}
             if status==409 && path.hasPrefix("market") {throw NSError(domain:"Market",code:409,userInfo:[NSLocalizedDescriptionKey:"Предложение изменилось. Обновите список."])}
             if status==402 && path.hasSuffix("-gram") {throw NSError(domain:"Gram",code:402,userInfo:[NSLocalizedDescriptionKey:"Недостаточно GRAM. Обновите баланс."])}
             if status==409 && path.hasPrefix("gifts/") {throw NSError(domain:"Gift",code:409,userInfo:[NSLocalizedDescriptionKey:"Подарок уже изменился. Откройте карточку заново."])}
             if status==404 && path=="gifts/info" {throw NSError(domain:"Gift",code:404,userInfo:[NSLocalizedDescriptionKey:"Подарок не найден."])}
-            let reasons = [402:"Не хватает звёзд.",403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Сначала подтвердите вход в Telegram. Если прошло 5 минут, запросите вход снова.", 404:"Номер не найден.",
+            let reasons = [402:"Не хватает звёзд.",403:path == "register" ? "Получите номер у бота ещё раз." : "Нет прав.", 409:"Номер или имя уже заняты.", 401:"Сеанс истёк. Запросите новый код входа DwelGram.", 404:"Номер не найден.",
                            422:"Проверь номер и введённые данные.", 429:"Слишком много запросов. Попробуй позже.",
                            503:"Повтори попытку немного позже."]
             throw NSError(domain: "DwelGram", code: status, userInfo: [
@@ -422,7 +423,7 @@ struct Messenger: View {
         prefix="+7";showQR=false;editingList=false;showResolved=false
         profile = nil
         resolved=nil;showResolved=false
-        tab = 0; composing = false; archive = false
+        tab = 0; composing = false; compositionTarget=nil; archive = false; search="";settingsSearch=false;settingText=""
         stats = nil
         token = ""; letters = []; inbox = []; search = ""; peer = ""; number = ""
         password = ""; confirmPassword = ""; issued = false; registering = false; error = ""
@@ -477,6 +478,7 @@ struct Messenger: View {
 
     @State private var tab = 0
     @State private var composing = false
+    @State private var compositionTarget:String?
     @State private var resolved:String?
     @State private var showResolved=false
     @State private var archive = false
@@ -528,12 +530,9 @@ struct Messenger: View {
                 Text("Светлое").tag(1)
                 Text("Тёмное").tag(2)
             }
-            Text("Размер текста").font(.system(size:fontSize))
-            Slider(value:$fontSize,in:14...28,step:1)
-            Toggle("Обновлять чаты каждые 10 секунд",isOn:$automatic)
             ChatPreferences()
             NavigationLink("Анимации") {MotionGallery()}
-        }.navigationTitle("Оформление и чаты")
+        }.dgGrouped().navigationTitle("Оформление и чаты")
     }
 
     @State private var choices=[DeviceSession]()
@@ -569,7 +568,7 @@ struct Messenger: View {
                 choices=DeviceSession.accounts()
                 reset(keep:true)
             } label:{
-                HStack(spacing:16){Image(systemName:"plus").font(.system(size:21)).frame(width:32);Text("Добавить аккаунт");Spacer()}
+                HStack(spacing:16){DGIcon("NavAdd").frame(width:32);Text("Добавить аккаунт");Spacer()}
                     .padding(.horizontal,16).frame(minHeight:52).contentShape(Rectangle())
             }
         }
@@ -607,7 +606,7 @@ struct Messenger: View {
                 setting("Данные и память","Data"){AppOptions(title:"Данные и память")}
                 setting("Оформление","Appearance"){appearance}
                 setting("Энергосбережение","PowerSaving",motionEnabled ? "Выкл.":"Вкл."){AppOptions(title:"Энергосбережение")}
-                setting("Язык","Language","Русский",last:true){Form{Label("Русский",systemImage:"checkmark")}.navigationTitle("Язык")}
+                setting("Язык","Language","Русский",last:true){Form{Label("Русский",systemImage:"checkmark")}.dgGrouped().navigationTitle("Язык")}
             }
             DGCard {
                 setting("DwelGram Premium","Premium"){
@@ -639,17 +638,17 @@ struct Messenger: View {
     private var settings:some View {
         ScrollViewReader { reader in
             DGPage(title:settingsSearch ? "":me?.display ?? "") {
-                HStack(spacing:12){
+                HStack(spacing:DGLayout.keyGap){
                     if settingsSearch {
                         HStack {
-                            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                            DGIcon("NavSearch",23).foregroundStyle(.secondary)
                             TextField("Поиск по настройкам",text:$settingText).focused($searching).autocorrectionDisabled().onAppear{searching=true}
                         }.padding(.horizontal,14).frame(height:44).floatingCapsule()
                         GlassControl(system:"xmark",label:"Закрыть поиск"){withAnimation{settingsSearch=false;settingText=""}}
                     } else {
                         GlassControl(icon:"QrButtonIcon",label:"Мой QR-код"){showQR=true}
                         Spacer()
-                        GlassControl(icon:"SearchIcon",label:"Поиск"){withAnimation(.easeInOut(duration:0.22)){settingsSearch=true}}
+                        GlassControl(icon:"NavSearch",label:"Поиск"){withAnimation(.easeInOut(duration:0.22)){settingsSearch=true}}
                         GlassControl(text:"Изм.",label:"Редактировать профиль"){editor=true}.disabled(me==nil)
                     }
                 }
@@ -657,7 +656,7 @@ struct Messenger: View {
                 if !settingsSearch {
                     if let me {ZoomPortrait(diameter:100,person:me)}
                     HStack {
-                        Text(me?.display ?? "DwelGram").font(.system(size:27,weight:.semibold)).lineLimit(2)
+                        Text(me?.display ?? "DwelGram").font(.system(size:DGLayout.largeName,weight:.semibold)).lineLimit(2)
                         if let flag=me?.warning {WarningMark(flag:flag)}
                         else if me?.verified==true {BadgeMark()}
                         StatusMark(emoji:me?.emoji)
@@ -706,6 +705,22 @@ struct Messenger: View {
         .safeAreaInset(edge:.bottom,spacing:0) {
             TabStrip(selected:$tab,person:me,unread:counters.count)
         }
+        #if targetEnvironment(simulator)
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-DwelSamplemotion") else{return}
+            let marker=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("start-tabs")
+            do {
+                for _ in 0..<240 {
+                    if FileManager.default.fileExists(atPath:marker.path){break}
+                    try await Task.sleep(nanoseconds:125_000_000)
+                }
+                for destination in [2,3,1,0] {
+                    try await Task.sleep(nanoseconds:1_100_000_000)
+                    tab=destination
+                }
+            } catch {}
+        }
+        #endif
         .task(id:tab) {
             #if targetEnvironment(simulator)
             if token=="simulator-preview" { return }
@@ -730,6 +745,29 @@ struct Messenger: View {
         invitations=try JSONDecoder().decode([Letter].self,from:data)
     }
 
+    private var dialogsBar:some View {
+        DGTopBar {
+            GlassControl(text:editingList ? "Готово":"Изм.",label:editingList ? "Готово":"Изменить список"){editingList.toggle()}
+        } title:{Text(archive ? "Архив":"Чаты")} trailing:{
+            GlassControl(icon:"ComposeIcon",accent:true,label:"Новое сообщение"){composing=true}
+        }.background(.regularMaterial)
+    }
+
+    private var newMessage:some View {
+        DGCompose(user:number,contacts:contacts,peers:peers,recent:letters.map{$0.address(for:number)},
+                  admin:me?.canAdmin==true,api:api){address in
+            compositionTarget=address
+            composing=false
+        }
+    }
+
+    private func openComposition(){
+        guard let address=compositionTarget,!token.isEmpty else{return}
+        compositionTarget=nil
+        resolved=address
+        showResolved=true
+    }
+
     private var dialogs: some View {
         let pinned = addresses(pins)
         let hidden = addresses(archived)
@@ -741,6 +779,7 @@ struct Messenger: View {
         }
         let sorted = filtered.filter { pinned.contains($0.address(for:number)) } + filtered.filter { !pinned.contains($0.address(for:number)) }
         return List {
+            DGSearchField(query:$search).listRowInsets(EdgeInsets(top:6,leading:16,bottom:9,trailing:16)).listRowSeparator(.hidden)
             if search.hasPrefix("@") && search.count>1 && filtered.isEmpty && !archive {
                 Button {
                     run {
@@ -757,21 +796,8 @@ struct Messenger: View {
             }
             if !hidden.isEmpty || archive {
                 Button { archive.toggle() } label: {
-                    Label(archive ? "Все чаты" : "Архив",systemImage:archive ? "arrow.left" : "archivebox.fill")
+                    HStack(spacing:12){DGIcon(archive ? "NavBack":"ArchiveIcon",24);Text(archive ? "Все чаты":"Архив")}.frame(minHeight:40)
                 }
-            }
-            if composing {
-                TextField("Номер, #чат, !канал или @бот", text: $peer)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                if peer.hasPrefix("@") {
-                    Button("Найти по имени") {
-                        run {
-                            let data=try await request("resolve",["handle":peer])
-                            let value=try JSONDecoder().decode([String:String].self,from:data)
-                            if let address=value["address"] {resolved=address;showResolved=true}
-                        }
-                    }
-                } else if !peer.isEmpty { NavigationLink("Открыть") { thread(peer.hasPrefix("+") ? compactPhone(peer):peer) } }
             }
             if (!folders || folder==0 || folder==4) && (search.isEmpty || "botfather".contains(search.lowercased())) {
                 if !archive {
@@ -780,8 +806,8 @@ struct Messenger: View {
                             Portrait(name:"B",side:60,identity:"BotFather")
                             VStack(alignment:.leading,spacing:4) {
                                 HStack {Text("BotFather").font(.headline);BadgeMark()}
-                                Text("Создание ботов DwelGram и API").foregroundColor(.secondary).lineLimit(2)
-                            }
+                                Text("Создание ботов DwelGram и API").font(.system(size:15)).foregroundColor(.secondary).lineLimit(2)
+                            }.frame(minHeight:60,alignment:.topLeading)
                             Spacer()
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).alignmentGuide(.listRowSeparatorLeading){_ in 70}.listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16))
@@ -831,7 +857,9 @@ struct Messenger: View {
         .navigationDestination(isPresented:$showResolved) {
             if let resolved {thread(resolved)}
         }
-        .searchable(text:$search,placement:.navigationBarDrawer(displayMode:.automatic),prompt:"Поиск по чатам")
+        .safeAreaInset(edge:.top,spacing:0){dialogsBar}
+        .scrollDismissesKeyboard(.interactively)
+        .sheet(isPresented:$composing,onDismiss:openComposition){newMessage}
         .refreshable { do { try await refresh() } catch { self.error = error.localizedDescription } }
     }
 
@@ -879,7 +907,7 @@ struct Messenger: View {
                 if let mode=ProcessInfo.processInfo.arguments.first(where:{$0.hasPrefix("-DwelSample")}) {
                     tab=["-DwelSamplecontacts":2,"-DwelSamplecalls":3,"-DwelSampleoptions":1,"-DwelSampleprofile":1,"-DwelSamplesettings":1,"-DwelSamplebirthday":1,"-DwelSampleedit":1][mode] ?? 0
                     number=["-DwelSampleprofile","-DwelSamplenumber"].contains(mode) ? "+888888":"+700000003"
-                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:mode=="-DwelSampleprofile" ? "Разработчик DwelGram":nil,canAdmin:false,stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
+                    me=DwelProfile(number:number,name:"Саша",avatar:GiftPreview.samplePhoto,title:mode=="-DwelSampleprofile" ? "Разработчик DwelGram":nil,canAdmin:mode=="-DwelSamplecompose",stars:0,gifts:[],serial:nil,animation:nil,uid:281906035,handle:"sasha",bio:"Фотографирую город и собираю истории о его жителях.",birthday:"2000-02-29",birthdayVisibility:"all",channel:"!Фотография",gramCents:1000)
                     letters=["Встречаемся в шесть?","Фотографии с прогулки","На выходных будет солнце","Как дела?"].enumerated().map { index,text in
                         Letter(id:index,sent:Int(Date().timeIntervalSince1970)-index*800,photo:nil,sender:["+700000001","#Фотография","!Погода","+38000000002"][index],recipient:index==1 ? "#Фотография" : index==2 ? "!Погода":number,body:text,verified:index==2)
                     }
@@ -893,6 +921,7 @@ struct Messenger: View {
                         let sample=DwelProfile(number:"+700000001",name:"Демо",avatar:nil,title:nil,canAdmin:false,stars:nil,gifts:nil,serial:nil,animation:nil,warning:"FAKE",warningText:"Этот аккаунт выдаёт себя за службу поддержки. Метка установлена администрацией DwelGram.")
                         profile=sample
                     }
+                    composing=mode=="-DwelSamplecompose"
                     editor=mode=="-DwelSampleedit" || mode=="-DwelSamplebirthday"
                     return
                 }
@@ -920,21 +949,8 @@ struct Messenger: View {
                     }
                 }
             }
-            .navigationTitle(token.isEmpty ? "" : (tab == 2 ? "Контакты" : tab == 3 ? "" : tab == 1 ? "" : (archive ? "Архив" : "Чаты")))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement:.navigationBarLeading) {
-                    if !token.isEmpty && tab==0 {
-                        GlassControl(text:editingList ? "Готово":"Изм.",label:"Изменить список"){editingList.toggle()}
-                    }
-                }
-                ToolbarItem(placement:.navigationBarTrailing) {
-                    if !token.isEmpty && tab==0 {
-                        GlassControl(icon:"ComposeIcon",accent:true,label:"Новый диалог"){composing.toggle()}
-                    }
-                }
-            }
-            .toolbar(token.isEmpty || tab==1 ? .hidden : .visible, for: .navigationBar)
+            .toolbar(.hidden,for:.navigationBar)
             .alert("Твой номер DwelGram", isPresented: $issued) {
                 Button("Скопировать") { UIPasteboard.general.string = number }
                 Button("Готово", role: .cancel) {}
@@ -957,7 +973,7 @@ struct Messenger: View {
                     if path == "spaces" {
                         let space = try JSONDecoder().decode([String:String].self, from: response)
                         peer = space["address"] ?? ""
-                        tab = 0; composing = true
+                        tab = 0; resolved=peer; showResolved=true; profile=nil
                         return "Создано " + peer
                     }
                     if path=="admin/verify" || path=="admin/username" || path=="admin/warning" {

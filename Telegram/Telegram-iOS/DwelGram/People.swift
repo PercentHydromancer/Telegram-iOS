@@ -58,7 +58,7 @@ struct ProfileEditor:View {
         let raw=fields[key] ?? ""
         let value=key=="channel" && raw.hasPrefix("!") ? String(raw.dropFirst()):raw
         return NavigationLink {
-            Form {TextField(prompt,text:bind(key)).textInputAutocapitalization(.never).autocorrectionDisabled()}.navigationTitle(label)
+            Form {TextField(prompt,text:bind(key)).textInputAutocapitalization(.never).autocorrectionDisabled()}.dgGrouped().navigationTitle(label)
         } label:{
             DGLine(label,icon,key=="handle" && !value.isEmpty ? "@"+value:value,divider:!last)
         }.buttonStyle(.plain)
@@ -75,7 +75,7 @@ struct ProfileEditor:View {
                         Label("Оранжевый",systemImage:"circle.fill").foregroundColor(.orange).tag("orange")
                         Label("Фиолетовый",systemImage:"circle.fill").foregroundColor(.purple).tag("purple")
                     }.pickerStyle(.inline)
-                }.navigationTitle("Персональные цвета")
+                }.dgGrouped().navigationTitle("Персональные цвета")
             } label:{DGLine("Персональные цвета","Brush")}.buttonStyle(.plain)
             editText("Канал","Channel","channel","!имя")
             editText("Автоматизация чатов","Chatbot","automation","@бот",last:true)
@@ -103,9 +103,9 @@ struct ProfileEditor:View {
                     }.frame(maxWidth:.infinity)
                 }.padding(.bottom,14)
                 DGCard {
-                    TextField("Имя",text:bind("name")).frame(minHeight:50).padding(.horizontal,16)
+                    TextField("Имя",text:bind("name")).frame(minHeight:52).padding(.horizontal,16)
                     Divider().padding(.horizontal,16)
-                    TextField("Фамилия",text:bind("surname")).frame(minHeight:50).padding(.horizontal,16)
+                    TextField("Фамилия",text:bind("surname")).frame(minHeight:52).padding(.horizontal,16)
                 }
                 Text("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.").dgFooter()
                 DGCard {
@@ -173,12 +173,15 @@ struct People:View {
         List {
             Section(alphabetical ? "ПО ИМЕНИ" : "СОРТИРОВКА ПО ВРЕМЕНИ ЗАХОДА") {
                 if query.isEmpty {
-                    ShareLink(item:"Мой номер DwelGram "+displayPhone(user)){HStack(spacing:10){Image(systemName:"person.badge.plus").font(.title2).frame(width:40);Text("Пригласить")}.foregroundColor(DGLayout.blue)}
+                    ShareLink(item:"Мой номер DwelGram "+displayPhone(user)){
+                        HStack(spacing:10){DGIcon("AddMemberIcon",26).frame(width:40);Text("Пригласить");Spacer()}
+                            .foregroundColor(DGLayout.blue).frame(minHeight:40).contentShape(Rectangle())
+                    }.alignmentGuide(.listRowSeparatorLeading){_ in 50}
                 }
                 ForEach(sorted.filter{query.isEmpty || $0.contains(compactPhone(query)) || (saved[$0] ?? "").localizedCaseInsensitiveContains(query) || ("@"+(peers[$0]?.handle ?? "")).localizedCaseInsensitiveContains(query)},id:\.self) { n in
                     Button {target=n;showChat=true} label:{
-                        HStack(spacing:12) {
-                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar,identity:n).task(id:n){await load(n)}
+                        HStack(spacing:10) {
+                            Portrait(name:saved[n] ?? n,avatar:peers[n]?.avatar,side:40,identity:n).task(id:n){await load(n)}
                             VStack(alignment:.leading) {
                                 HStack(spacing:4) {
                                     Text(saved[n] ?? displayPhone(n)).font(.system(size:17,weight:.medium))
@@ -192,23 +195,29 @@ struct People:View {
                             }
                             Spacer()
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).alignmentGuide(.listRowSeparatorLeading){_ in 54}.listRowInsets(EdgeInsets(top:5,leading:16,bottom:5,trailing:16))
+                    }.buttonStyle(.plain).alignmentGuide(.listRowSeparatorLeading){_ in 50}.listRowInsets(EdgeInsets(top:6,leading:16,bottom:6,trailing:16))
                 }
             }
-        }.navigationDestination(isPresented:$showChat){if let target {chat(target)}}.listStyle(.plain).searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Поиск")
-        .toolbar {
-            ToolbarItem(placement:.navigationBarLeading){GlassControl(system:"line.3.horizontal.decrease",label:"Сортировка"){alphabetical.toggle()}}
-            ToolbarItem(placement:.navigationBarTrailing){GlassControl(system:"plus",label:"Добавить контакт"){adding=true}}
-        }
+        }.navigationDestination(isPresented:$showChat){if let target {chat(target)}}.listStyle(.plain)
+        .safeAreaInset(edge:.top,spacing:0){
+            VStack(spacing:6){
+                DGTopBar {
+                    GlassControl(system:"line.3.horizontal.decrease",label:"Сортировка"){alphabetical.toggle()}
+                } title:{Text("Контакты")} trailing:{
+                    GlassControl(system:"plus",label:"Добавить контакт"){adding=true}
+                }
+                DGSearchField(query:$query).padding(.horizontal,16)
+            }.padding(.bottom,9).background(.regularMaterial)
+        }.scrollDismissesKeyboard(.interactively)
         .alert("Новый контакт",isPresented:$adding) {
             TextField("Имя",text:$name)
             TextField("Номер DwelGram",text:Binding(get:{displayPhone(address)},set:{address=compactPhone($0)})).keyboardType(.phonePad)
             Button("Добавить") {
                 var values=records
-                values[user,default:[:]][address]=name
+                values[user,default:[:]][address]=name.trimmingCharacters(in:.whitespacesAndNewlines)
                 if let data=try? JSONEncoder().encode(values){book=data}
                 name="";address=""
-            }.disabled(name.isEmpty || !validDwelPhone(address))
+            }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !validDwelPhone(address) || address==user)
             Button("Отмена",role:.cancel){}
         }
     }

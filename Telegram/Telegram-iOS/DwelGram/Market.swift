@@ -57,6 +57,8 @@ struct Offers:View {
 struct Market:View {
     let api:DwelAPI
     var recipient:String?=nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var offerCounts=[String:Int]()
     @State private var sales:[Sale]?
     @State private var selected:GiftRoute?
     @State private var issue=""
@@ -77,7 +79,9 @@ struct Market:View {
     func refresh() async {
         do {
             let raw=try await api("market",nil)
-            sales=try JSONDecoder().decode([Sale].self,from:raw)
+            let rows=try JSONDecoder().decode([Sale].self,from:raw)
+            offerCounts=rows.reduce(into:[String:Int]()){$0[$1.name,default:0]+=1}
+            sales=rows
             issue=""
             if let data=try? await api("profile",nil),let me=try? JSONDecoder().decode(DwelProfile.self,from:data) {
                 balance=me.stars;userNumber=me.number;gramCents=me.gramCents
@@ -88,15 +92,18 @@ struct Market:View {
         (sales ?? []).filter{model.isEmpty || $0.name==model}
     }
     var visibleSales:[Sale] {
+        let serial=search.filter{$0.isNumber}
         let items=collectionSales.filter{item in
             if !trait.isEmpty && item.model != trait {return false}
             if !background.isEmpty && item.variant != background {return false}
             if !pattern.isEmpty && item.pattern != pattern {return false}
-            let serial=search.filter{$0.isNumber}
             return search.isEmpty || item.name.localizedCaseInsensitiveContains(search) || item.seller.localizedCaseInsensitiveContains(search)
                 || item.model.localizedCaseInsensitiveContains(search) || String(item.serial)==serial
         }
-        return ascending ? items:Array(items.reversed())
+        return items.sorted {left,right in
+            if left.price==right.price {return left.serial<right.serial}
+            return ascending ? left.price<right.price:left.price>right.price
+        }
     }
     private func filter(_ title:String,_ options:[String],_ value:Binding<String>)->some View {
         Menu {
@@ -107,7 +114,7 @@ struct Market:View {
         } label:{
             HStack(spacing:4) {
                 Text(value.wrappedValue.isEmpty ? title:value.wrappedValue)
-                Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                DGIcon("NavDisclosure",13)
             }.foregroundColor(value.wrappedValue.isEmpty ? .primary:.accentColor).frame(height:36).padding(.horizontal,12).floatingCapsule()
         }
     }
@@ -118,7 +125,7 @@ struct Market:View {
                 filter("Модель",Array(Set(collectionSales.map{$0.model})).sorted(),$trait)
                 filter("Фон",Array(Set(collectionSales.map{$0.variant})).sorted(),$background)
                 filter("Узор",Array(Set(collectionSales.map{$0.pattern})).sorted(),$pattern)
-            }.font(.subheadline.weight(.medium)).buttonStyle(.plain).padding(.vertical,5)
+            }.font(.system(size:15,weight:.medium)).buttonStyle(.plain).padding(.vertical,6)
                 .frame(minWidth:max(0,UIScreen.main.bounds.width-32),alignment:.center)
         }
     }
@@ -156,8 +163,8 @@ struct Market:View {
                     VStack(spacing:5) {
                         GiftIcon(name:gift.name,animate:false,side:78)
                         Text(gift.name).font(.caption).lineLimit(1)
-                        Text(String(rows.filter{$0.name==gift.name}.count)).font(.caption.bold()).foregroundStyle(.secondary)
-                    }.frame(maxWidth:.infinity,minHeight:140).background(Color(uiColor:.secondarySystemGroupedBackground))
+                        Text(String(offerCounts[gift.name] ?? 0)).font(.caption.bold()).foregroundStyle(.secondary)
+                    }.frame(maxWidth:.infinity,minHeight:154).background(Color(uiColor:.secondarySystemGroupedBackground))
                     .overlay(CornerRibbon(text:"Маркет",color:Color(dgRGB:0x50c144))).clipShape(RoundedRectangle(cornerRadius:16))
                     .overlay(RoundedRectangle(cornerRadius:16).stroke(model==gift.name ? Color.accentColor:Color.clear,lineWidth:2))
                 }.buttonStyle(.plain)
@@ -235,7 +242,10 @@ struct Market:View {
     private var navigation:some View {
         content.navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .searchable(text:$search,prompt:"Подарок, номер или продавец")
+            .navigationBarBackButtonHidden(true)
+            .toolbar(.visible,for:.navigationBar)
             .toolbar {
+                ToolbarItem(placement:.navigationBarLeading){GlassControl(system:"chevron.left",label:"Назад"){dismiss()}}
                 ToolbarItem(placement:.principal){marketTitle}
                 ToolbarItem(placement:.navigationBarTrailing){walletMenu}
             }

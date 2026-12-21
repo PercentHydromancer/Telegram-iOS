@@ -1,21 +1,6 @@
 import SwiftUI
 
 @available(iOS 16.0,*)
-extension View {
-    @ViewBuilder func floatingCapsule()->some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0,*) {
-            self.glassEffect(.regular,in:Capsule())
-        } else {self.background(.regularMaterial,in:Capsule())}
-        #else
-        self.background(.regularMaterial,in:Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.55),lineWidth:0.6))
-            .shadow(color:.black.opacity(0.08),radius:14,y:4)
-        #endif
-    }
-}
-
-@available(iOS 16.0,*)
 struct RichMessage:View {
     let source:String
     @Environment(\.openURL) private var openURL

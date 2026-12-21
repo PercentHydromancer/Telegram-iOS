@@ -12,12 +12,18 @@ struct ProfileQR:View {
         return UIImage(cgImage:image)
     }
     var body:some View {
-        VStack(spacing:18) {
+        ScrollView {
+            VStack(spacing:18) {
             if let code {
                 Image(uiImage:code).interpolation(.none).resizable().scaledToFit().frame(width:240,height:240).padding().background(.white,in:RoundedRectangle(cornerRadius:20))
             }
             Text(displayPhone(number)).font(.title2.bold()).textSelection(.enabled)
-            ShareLink(item:"DwelGram "+number){Label("Поделиться номером",systemImage:"square.and.arrow.up")}
-        }.presentationDetents([.medium,.large])
+            ShareLink(item:"DwelGram "+number){
+                HStack{DGIcon("NavShare",22);Text("Поделиться номером")}
+            }.buttonStyle(DGPrimary())
+            }.padding(.horizontal,24).padding(.top,16).padding(.bottom,24)
+        }.background(DGLayout.gray)
+            .safeAreaInset(edge:.top,spacing:0){DGSheetHeader(title:"QR-код").padding(.top,8)}
+            .toolbar(.hidden,for:.navigationBar).presentationDetents([.height(515),.large])
     }
 }

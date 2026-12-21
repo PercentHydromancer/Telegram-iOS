@@ -43,15 +43,15 @@ struct EmojiPanel:View {
                 ForEach(DwelEmoji.tabs.indices,id:\.self) { i in
                     Button {tab=i} label:{DwelMotion(name:"emojicat_"+DwelEmoji.categoryAnimations[i]).frame(width:24,height:24).allowsHitTesting(false).accessibilityLabel(DwelEmoji.tabs[i]).frame(maxWidth:.infinity,minHeight:32).background(tab==i ? Color.blue.opacity(0.16):.clear,in:Circle())}
                 }
-                Button {tab=8} label:{bundledArt("DGOriginalStarMedium").resizable().scaledToFit().frame(width:24,height:24).accessibilityLabel("Анимированные эмодзи")}
-                Button {shown=false} label:{Image(systemName:"xmark.circle.fill").foregroundColor(.secondary)}
+                Button {tab=8} label:{bundledArt("DGOriginalStarMedium").resizable().scaledToFit().frame(width:24,height:24).frame(width:36,height:38).background(tab==8 ? DGLayout.blue.opacity(0.15):.clear,in:Circle()).accessibilityLabel("Анимированные эмодзи")}
+                Button {shown=false} label:{DGIcon("NavClose",23).frame(width:32,height:38).foregroundColor(.secondary)}.accessibilityLabel("Закрыть эмодзи")
             }}
             if stickers {
                 PackPanel(owner:owner,choose:sendSticker,custom:custom)
             } else {ScrollView {
                 if tab==8 {Text("Анимированные эмодзи DwelGram").font(.footnote)}
                 let values=tab==8 ? DwelEmoji.animated.keys.sorted() : (DwelEmoji.groups.indices.contains(tab) ? DwelEmoji.groups[tab] : [])
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:tab==8 ? 58:36),spacing:3)],spacing:4) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:tab==8 ? 50:36),spacing:3)],spacing:4) {
                     ForEach(values.indices,id:\.self) { i in
                         Button {draft += values[i]} label:{
                             if tab==8,let name=DwelEmoji.animated[values[i]] {
@@ -60,7 +60,7 @@ struct EmojiPanel:View {
                         }.accessibilityLabel(values[i])
                     }
                 }
-            }.id(tab)}
+            }.id(tab).transition(.opacity)}
             DGChoice(titles:["Эмодзи","Стикеры"],index:Binding(get:{stickers ? 1:0},set:{stickers=$0==1}),filled:false)
                 .frame(maxWidth:.infinity)
                 .overlay(alignment:.trailing){
@@ -72,6 +72,6 @@ struct EmojiPanel:View {
                 }
         }.padding(9).frame(height:302).background(.regularMaterial)
             .animation(reduce || !motion ? nil:.easeInOut(duration:0.19),value:stickers)
-            .transition(.move(edge:.bottom).combined(with:.opacity))
+            .transition(reduce || !motion ? .identity:.move(edge:.bottom).combined(with:.opacity))
     }
 }

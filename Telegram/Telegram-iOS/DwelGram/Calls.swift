@@ -39,7 +39,7 @@ struct Calls:View {
     }
     var body:some View {
         List {
-            Button {choosing=true} label:{HStack(spacing:14){bundledArt("DGNewCallListIcon").renderingMode(.template).resizable().scaledToFit().frame(width:30,height:30);Text("Новый звонок")}.foregroundColor(DGLayout.blue)}.disabled(sending).alignmentGuide(.listRowSeparatorLeading){_ in 44}
+            Button {choosing=true} label:{HStack(spacing:14){DGIcon("NewCallListIcon",26).frame(width:30);Text("Новый звонок");Spacer()}.foregroundColor(DGLayout.blue).frame(minHeight:41).contentShape(Rectangle())}.disabled(sending).alignmentGuide(.listRowSeparatorLeading){_ in 44}
             if !problem.isEmpty {Text(problem).foregroundColor(.red)}
             Section {
                 ForEach(history) { letter in
@@ -55,7 +55,7 @@ struct Calls:View {
                         }
                     } label:{
                         HStack(spacing:10) {
-                            Image(systemName:letter.sender==user ? "phone.arrow.up.right.fill":"phone.arrow.down.left.fill").foregroundColor(.secondary).font(.caption)
+                            DGIcon(letter.sender==user ? "CallOutgoingIcon":"CallIncomingIcon",15).foregroundStyle(.tertiary)
                             Portrait(name:name(n),avatar:peers[n]?.avatar,side:40,identity:n)
                             VStack(alignment:.leading) {
                                 Text(name(n)).font(.headline).foregroundColor(missed(letter) ? .red : .primary)
@@ -65,10 +65,11 @@ struct Calls:View {
                             Text(chatListTimestamp(letter.sent,now:Date())).foregroundStyle(.secondary).font(.subheadline)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                    Button {details=letter} label:{
-                        Image(systemName:"info.circle").font(.title2).foregroundColor(DGLayout.blue).frame(width:38,height:44)
+                    Button {recipient="";details=letter} label:{
+                        DGIcon("InfoIcon",23).foregroundColor(DGLayout.blue).frame(width:44,height:44)
                     }.buttonStyle(.borderless).accessibilityLabel("О звонке")
-                    }.alignmentGuide(.listRowSeparatorLeading){_ in 72}
+                    }.alignmentGuide(.listRowSeparatorLeading){_ in 75}
+                    .listRowInsets(EdgeInsets(top:6,leading:10,bottom:6,trailing:5))
                 }.onDelete { offsets in
                     let rows=history
                     for i in offsets {hidden += key(rows[i])}
@@ -82,33 +83,40 @@ struct Calls:View {
         .sheet(isPresented:$choosing,onDismiss:{if !recipient.isEmpty {show=true}}) {
             NavigationStack {
                 List {
-                    Button("Ввести номер"){recipient="+";choosing=false}
+                    Button("Ввести номер"){recipient="+";choosing=false}.frame(minHeight:38)
                     ForEach(numbers.filter{search.isEmpty || name($0).localizedCaseInsensitiveContains(search) || $0.contains(search)},id:\.self) {n in
                         Button {recipient=n;choosing=false} label:{
                             HStack {Portrait(name:name(n),avatar:peers[n]?.avatar,identity:n);Text(name(n)).foregroundStyle(.primary)}
                         }
                     }
-                }.searchable(text:$search,prompt:"Поиск").navigationTitle("Новый звонок")
-                .toolbar {ToolbarItem(placement:.cancellationAction){Button("Отмена"){choosing=false}}}
+                }.listStyle(.plain).scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge:.top,spacing:0){
+                    VStack(spacing:8) {
+                        DGSheetHeader(title:"Новый звонок")
+                        DGSearchField(query:$search).padding(.horizontal,16)
+                    }.padding(.vertical,10).background(.regularMaterial)
+                }
             }
         }.onChange(of:choosing){if $0 {recipient="";search=""}}
-        .sheet(item:$details){call in
+        .sheet(item:$details,onDismiss:{if !recipient.isEmpty {show=true}}){call in
             let target=call.address(for:user)
             VStack(spacing:14){
                 Portrait(name:name(target),avatar:peers[target]?.avatar,side:96,identity:target)
                 Text(name(target)).font(.title2.bold())
                 Text(displayPhone(target)).foregroundStyle(.secondary)
                 Text(Date(timeIntervalSince1970:Double(call.sent)).formatted())
-                Button("Новый звонок"){recipient=target;details=nil;show=true}.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                Button("Новый звонок"){recipient=target;details=nil}.buttonStyle(DGPrimary()).padding(.horizontal,24)
                 Button("Закрыть"){details=nil}
             }.presentationDetents([.medium,.large])
         }
-        .toolbar {
-            ToolbarItem(placement:.navigationBarLeading){GlassControl(text:editing ? "Готово":"Изм.",label:"Изменить звонки"){editing.toggle()}}
-            ToolbarItem(placement:.navigationBarTrailing) {GlassControl(icon:"CallIcon",label:"Новый звонок"){choosing=true}}
-            ToolbarItem(placement:.principal) {
+        .safeAreaInset(edge:.top,spacing:0) {
+            DGTopBar {
+                GlassControl(text:editing ? "Готово":"Изм.",label:editing ? "Готово":"Изменить звонки"){editing.toggle()}
+            } title:{
                 DGChoice(titles:["Все","Пропущ."],index:Binding(get:{incoming ? 1:0},set:{incoming=$0==1}))
-            }
+            } trailing:{
+                GlassControl(icon:"CallIcon",label:"Новый звонок"){choosing=true}
+            }.background(.regularMaterial)
         }
         .alert("Звонок через Jitsi Meet",isPresented:$show) {
             TextField("Номер DwelGram",text:Binding(get:{displayPhone(recipient)},set:{recipient=compactPhone($0)}))

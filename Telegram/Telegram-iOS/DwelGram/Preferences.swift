@@ -10,8 +10,22 @@ struct ChatPreferences: View {
     @AppStorage("dwelRadius") private var radius = 16.0
     @AppStorage("dwelBubble") private var color = 0
 
+    @AppStorage("dwelSize") private var textSize=17.0
+    private var sample:some View {
+        VStack(spacing:8) {
+            Text("Привет! Как дела?").padding(.horizontal,10).padding(.vertical,6)
+                .background(DGLayout.surface,in:BubbleContour(mine:false,above:false,below:false,radius:radius))
+                .frame(maxWidth:.infinity,alignment:.leading)
+            Text("Всё отлично!").padding(.horizontal,10).padding(.vertical,6)
+                .background(Self.tint(color),in:BubbleContour(mine:true,above:false,below:false,radius:radius))
+                .frame(maxWidth:.infinity,alignment:.trailing)
+        }.font(.system(size:textSize)).padding(18).background(ChatWallpaper()).clipShape(RoundedRectangle(cornerRadius:20))
+    }
     var body: some View {
         Section("Чаты") {
+            sample.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            HStack {Text("Размер текста");Spacer();Text(String(Int(textSize))).foregroundStyle(.secondary)}
+            Slider(value:$textSize,in:14...28,step:1).accessibilityLabel("Размер текста")
             Picker("Фон чата", selection: $wallpaper) {
                 Text("Дневной").tag(0)
                 Text("Классический").tag(1)
@@ -23,7 +37,7 @@ struct ChatPreferences: View {
             }
             Toggle("Текст сообщений в списке чатов", isOn: $preview)
             Toggle("Загружать фото автоматически", isOn: $photos)
-            Toggle("Воспроизводить анимации Lottie", isOn: $motion)
+            Toggle("Воспроизводить анимации", isOn: $motion)
             Picker("Цвет моих сообщений", selection: $color) {
                 Text("Зелёный").tag(0)
                 Text("Голубой").tag(1)
@@ -31,11 +45,6 @@ struct ChatPreferences: View {
             }
             Text("Скругление сообщений")
             Slider(value: $radius, in: 0...24, step: 1)
-            HStack {
-                Spacer()
-                Text("Пример сообщения").padding(11)
-                    .background(Self.tint(color), in: RoundedRectangle(cornerRadius: radius))
-            }.padding().background(ChatWallpaper()).clipShape(RoundedRectangle(cornerRadius:12))
         }
     }
 

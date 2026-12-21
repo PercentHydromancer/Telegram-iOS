@@ -142,7 +142,7 @@ struct EditionArt:View {
             if let gift=sale.item,sale.variant != "Обычный",gift.model != nil,sale.model != gift.model {
                 VariantImage(gift:gift,name:sale.model,animate:moving)
             } else {
-                GiftIcon(name:sale.name,upgraded:sale.variant != "Обычный",side:side)
+                GiftIcon(name:sale.name,upgraded:sale.variant != "Обычный",animate:moving || sale.variant != "Обычный",side:side)
             }
         }.frame(width:side,height:side).allowsHitTesting(false)
     }
@@ -182,11 +182,11 @@ struct VariantGallery:View {
                             image(row[0],76,false)
                             Text(row[0]).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
                             if let rate=Int(row[1]) {Text(String(format:"%.1f%%",Double(rate)/10)).font(.caption).foregroundColor(DGLayout.blue)}
-                        }.padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:140).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:17))
+                        }.padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:154).background(DGLayout.surface,in:RoundedRectangle(cornerRadius:17))
                     }.buttonStyle(.plain)
                 }
             }.id(section).padding(16)
-        }.background(DGLayout.gray).navigationTitle(gift.name).navigationBarTitleDisplayMode(.inline)
+        }.background(DGLayout.gray).scrollDismissesKeyboard(.interactively).navigationTitle(gift.name).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"Поиск").onChange(of:section){_ in query=""}
         .sheet(isPresented:$preview){
             VStack(spacing:16){

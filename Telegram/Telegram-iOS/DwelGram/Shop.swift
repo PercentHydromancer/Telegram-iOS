@@ -14,6 +14,7 @@ struct GiftRecipients:View {
         return all.filter{n in
             guard validDwelPhone(n),seen.insert(n).inserted else{return false}
             return query.isEmpty || n.contains(compactPhone(query)) || (contacts[n] ?? peers[n]?.display ?? "").localizedCaseInsensitiveContains(query)
+                || ("@"+(peers[n]?.handle ?? "")).localizedCaseInsensitiveContains(query)
         }
     }
     func row(_ number:String,_ person:DwelProfile?,_ own:Bool)->some View {
@@ -21,11 +22,19 @@ struct GiftRecipients:View {
         return NavigationLink {
             GiftShop(api:api,number:number,name:name,avatar:person?.avatar)
         } label:{
-            HStack(spacing:12) {
-                Portrait(name:name,avatar:person?.avatar,side:42,identity:number)
+            HStack(spacing:10) {
+                Portrait(name:name,avatar:person?.avatar,side:40,identity:number)
                 VStack(alignment:.leading,spacing:2) {
-                    Text(name).font(.headline)
-                    Text(own ? "купить подарок себе":displayPhone(number)).font(.subheadline).foregroundStyle(.secondary)
+                    HStack(spacing:4) {
+                        Text(name).font(.system(size:17,weight:.medium)).lineLimit(1)
+                        if let flag=person?.warning {WarningMark(flag:flag)}
+                        else if person?.verified==true {BadgeMark()}
+                        StatusMark(emoji:person?.emoji)
+                    }
+                    if !own,let seen=person?.lastSeen {
+                        if Date().timeIntervalSince1970-Double(seen)<60 {Text("в сети").foregroundColor(DGLayout.blue).font(.subheadline)}
+                        else {Text("был(а) "+chatListTimestamp(seen,now:Date())).font(.subheadline).foregroundStyle(.secondary)}
+                    } else {Text(own ? "купить подарок себе":displayPhone(number)).font(.subheadline).foregroundStyle(.secondary)}
                 }
             }
         }
@@ -34,8 +43,13 @@ struct GiftRecipients:View {
         List {
             if query.isEmpty || me.display.localizedCaseInsensitiveContains(query) {Section("Это вы"){row(me.number,me,true)}}
             Section("Частые контакты"){ForEach(numbers,id:\.self){n in row(n,peers[n],false)}}
-        }.listStyle(.plain).navigationTitle("Отправить подарок").navigationBarTitleDisplayMode(.inline)
-        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"Имя или номер DwelGram")
+        }.listStyle(.plain).toolbar(.hidden,for:.navigationBar)
+        .safeAreaInset(edge:.top,spacing:0) {
+            VStack(spacing:8) {
+                DGSheetHeader(title:"Отправить подарок")
+                DGSearchField(query:$query).padding(.horizontal,16)
+            }.padding(.bottom,10).background(.regularMaterial)
+        }.scrollDismissesKeyboard(.interactively)
     }
 }
 
@@ -46,9 +60,11 @@ struct GiftShop:View {
     let api:DwelAPI
     let number,name:String
     let avatar:String?
+    @Environment(\.dismiss) private var dismiss
     @State private var collectibles=false
     @State private var listings:[Sale]?
     @State private var selected:StoreGift?
+    @State private var minimumPrices=[String:Int]()
     @State private var balance:Int?
     @State private var receipt=""
     @State private var pending:GiftRoute?
@@ -57,7 +73,10 @@ struct GiftShop:View {
     func refresh() async {
         do {
             balance=try JSONDecoder().decode(DwelProfile.self,from:try await api("profile",nil)).stars
-            listings=try JSONDecoder().decode([Sale].self,from:try await api("market",nil))
+            let rows=try JSONDecoder().decode([Sale].self,from:try await api("market",nil))
+            minimumPrices=Dictionary(rows.map{($0.name,$0.price)},uniquingKeysWith:min)
+            listings=rows
+            issue=""
         }
         catch {issue=error.localizedDescription}
     }
@@ -76,7 +95,7 @@ struct GiftShop:View {
         }.buttonStyle(DGPressStyle()).accessibilityLabel(gift.name+" за "+String(gift.price)+" звёзд")
     }
     private func collection(_ gift:StoreGift)->some View {
-        let minimum=listings?.filter{$0.name==gift.name}.map{$0.price}.min()
+        let minimum=minimumPrices[gift.name]
         return NavigationLink {Market(api:api,recipient:number,model:gift.name)} label:{
             VStack(spacing:10) {
                 GiftIcon(name:gift.name,animate:gift.model==nil,side:88)
@@ -95,7 +114,7 @@ struct GiftShop:View {
             Portrait(name:name,avatar:avatar,side:100,identity:number)
                 .background{StarScene(avatarOnly:true).frame(width:414,height:220).allowsHitTesting(false)}
             Text("Купить подарок").font(.system(size:28,weight:.bold)).padding(.bottom,21)
-            Text("Подарок появится в чате и профиле.").font(.system(size:15))
+            Text("Подарок появится в вашем профиле и останется в чате.").font(.system(size:15))
             Text("Подарок можно улучшить и затем передать другому пользователю.").font(.system(size:15)).padding(.top,18)
             DGChoice(titles:["Все","Коллекционные"],index:Binding(get:{collectibles ? 1:0},set:{collectibles=$0==1}),filled:false)
                 .padding(.top,18)
@@ -112,8 +131,20 @@ struct GiftShop:View {
                 }
             }.padding()
         }.background(DGLayout.gray)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {ToolbarItem(placement:.navigationBarTrailing){VStack(alignment:.trailing,spacing:0){Text("Баланс");HStack(spacing:4){bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16);Text(balance.map{$0.formatted()} ?? "—").bold()}}.font(.footnote)}}
+        .toolbar(.hidden,for:.navigationBar)
+        .safeAreaInset(edge:.top,spacing:0) {
+            DGTopBar {
+                GlassControl(system:"chevron.left",label:"Назад"){dismiss()}
+            } title:{EmptyView()} trailing:{
+                VStack(alignment:.trailing,spacing:1) {
+                    Text("Баланс")
+                    HStack(spacing:4) {
+                        bundledArt("DGOriginalBalanceStar").resizable().frame(width:16,height:16)
+                        Text(balance.map{$0.formatted()} ?? "—").bold()
+                    }
+                }.font(.system(size:13))
+            }
+        }
         .task{await refresh()}
         .sheet(item:$route,onDismiss:{Task{await refresh()}}){r in GiftDetail(route:r,api:api)}
         .sheet(item:$selected,onDismiss:{

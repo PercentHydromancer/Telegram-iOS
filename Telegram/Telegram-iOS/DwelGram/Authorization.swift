@@ -210,7 +210,7 @@ struct AuthorizationFlow: View {
             TimelineView(.periodic(from:.now,by:1)) { context in
                 let seconds=Int(ceil(resendAt.timeIntervalSince(context.date)))
                 if seconds>0 {
-                    Text("Повторная отправка через "+String(seconds)+" с").font(.footnote).foregroundStyle(.secondary)
+                    Text("Повторная отправка через "+String(seconds)+" с").monospacedDigit().font(.footnote).foregroundStyle(.secondary)
                 } else {Button("Отправить код ещё раз"){requestCode()}}
             }
         }.onAppear{focused=true}
@@ -233,7 +233,7 @@ struct AuthorizationFlow: View {
                         go(page==1 ? 0:1)
                     }
                     Spacer()
-                }.padding(.horizontal)
+                }.padding(.horizontal,16).frame(height:52)
                 ScrollView {
                     VStack(spacing:18){
                         DwelMotion(name:page==1 ? "IntroPhone":"IntroPassword")
@@ -251,7 +251,10 @@ struct AuthorizationFlow: View {
                                     if let avatar, let image = UIImage(data: avatar) {
                                         Image(uiImage: image).resizable().scaledToFill().frame(width: 84,height: 84).clipShape(Circle())
                                     } else {
-                                        Label("Добавить фото", systemImage: "camera.fill")
+                                        VStack(spacing:8) {
+                                            DGIcon("SetAvatar",40).frame(width:84,height:84).background(DGLayout.blue.opacity(0.10),in:Circle())
+                                            Text("Добавить фото")
+                                        }
                                     }
                                 }.task(id: photo) {
                                     guard let photo else { return }
@@ -272,8 +275,7 @@ struct AuthorizationFlow: View {
                         else {submit(name.trimmingCharacters(in:.whitespacesAndNewlines),avatar?.base64EncodedString() ?? "",ticket)}
                     } label:{
                         Text(page==1 ? "Продолжить":registering ? "Готово":"Войти")
-                            .font(.headline).frame(maxWidth:382).frame(height:50)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    }.buttonStyle(DGPrimary()).frame(maxWidth:382)
                         .disabled(!canContinue).padding(.horizontal,24).padding(.bottom,14)
                 }
             }.task {

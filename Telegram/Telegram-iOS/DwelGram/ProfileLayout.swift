@@ -9,7 +9,9 @@ enum DGLayout {
     static let groupGap=ProfileHeaderMetrics.contentBottomSpacing
     static let cardGap=ProfileHeaderMetrics.cardSpacing
     static let avatar=ProfileHeaderMetrics.avatarSize
-    static let blue=Color(dgRGB:0x008cff)
+    static let blue=Color(dgRGB:0x0088ff)
+    static let largeName=ProfileCollapseMetrics.nameFontSize
+    static let keyGap=ProfileCollapseMetrics.barKeySpacing
     static let gray=Color(uiColor:UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : UIColor(red:239/255,green:239/255,blue:244/255,alpha:1)
     })
@@ -62,23 +64,26 @@ struct DGChoice:View {
     var titles:[String]
     @Binding var index:Int
     var filled=true
+    @AppStorage("dwelMotion") private var motion=true
     @Namespace private var choice
     @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         HStack(spacing:0) {
             ForEach(titles.indices,id:\.self){i in
                 Button {
-                    withAnimation(reduce ? nil : .spring(response:0.31,dampingFraction:0.86)){index=i}
+                    if i != index {index=i;UISelectionFeedbackGenerator().selectionChanged()}
                 } label:{
                     Text(titles[i]).font(.system(size:15,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
-                        .padding(.horizontal,filled ? 15:12).frame(height:filled ? 34:30)
+                        .padding(.horizontal,filled ? 15:12).frame(height:filled ? 36:30)
                         .background {
                             if index==i { Capsule().fill(Color.secondary.opacity(0.16)).matchedGeometryEffect(id:"picked",in:choice) }
                         }.contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(index==i ? .isSelected:[])
             }
-        }.padding(3).background {
-            if filled {Capsule().fill(.thinMaterial).overlay(Capsule().stroke(.white.opacity(0.75)))}
+        }.padding(filled ? 4:3)
+        .animation(reduce || !motion ? nil:.spring(response:0.31,dampingFraction:0.86),value:index)
+        .background {
+            if filled {Color.clear.floatingCapsule()}
         }
     }
 }
@@ -88,28 +93,39 @@ struct DGPage<Bar:View,Content:View>:View {
     var title:String=""
     @ViewBuilder let bar:()->Bar
     @ViewBuilder let content:()->Content
-    @State private var pinned=false
+    @State private var progress:CGFloat=0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("dwelMotion") private var motion=true
     var body:some View {
         ScrollView {
             VStack(spacing:0) {
                 GeometryReader { proxy in
-                    Color.clear.preference(key:DGPin.self,value:proxy.frame(in:.named("profilePage")).minY < -145)
+                    Color.clear.preference(key:DGPin.self,value:max(0,13-proxy.frame(in:.named("profilePage")).minY))
                 }.frame(height:0)
                 content()
             }.padding(.horizontal,DGLayout.inset).padding(.top,13).padding(.bottom,32)
         }.coordinateSpace(name:"profilePage")
         .onPreferenceChange(DGPin.self){next in
-            if pinned != next {withAnimation(.easeInOut(duration:0.18)){pinned=next}}
+            let end=ProfileCollapseMetrics.suctionEnd
+            let x=ProfileCurve.smooth(ProfileCurve.ramp(next,end-ProfileCollapseMetrics.titleMorph,end))
+            if progress != x {progress=x}
         }
         .background(DGLayout.gray.ignoresSafeArea())
         .overlay(alignment:.top){
             ZStack {
-                if pinned && !title.isEmpty {
-                    Text(title).font(.headline).lineLimit(1).padding(.horizontal,117)
+                if progress>0 && !title.isEmpty {
+                    Text(title).font(.system(size:ProfileCollapseMetrics.titleNameFontSize,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal,119)
+                        .opacity(Double(progress))
+                        .offset(y:reduce || !motion ? 0:ProfileCurve.mix(8,0,progress))
+                        .allowsHitTesting(false)
                 }
                 bar()
             }.frame(maxWidth:.infinity,minHeight:52).padding(.horizontal,16)
-            .background {if pinned {Rectangle().fill(.ultraThinMaterial).ignoresSafeArea(edges:.top)}}
+            .background {if progress>0 {
+                Rectangle().fill(.regularMaterial).ignoresSafeArea(edges:.top)
+                    .opacity(Double(progress)).allowsHitTesting(false)
+            }}
         }
         .toolbar(.hidden,for:.navigationBar)
         .scrollDismissesKeyboard(.interactively)
@@ -118,6 +134,6 @@ struct DGPage<Bar:View,Content:View>:View {
 }
 
 private struct DGPin:PreferenceKey {
-    static var defaultValue=false
-    static func reduce(value:inout Bool,nextValue:()->Bool){value=nextValue()}
+    static var defaultValue:CGFloat=0
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat){value=nextValue()}
 }
